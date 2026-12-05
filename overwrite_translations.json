@@ -4122,9 +4122,6 @@
       "na": "Apply Guts (1 time, 1 turn) & increase NP Strength (1 turn) <effect increases with Overcharge> to yourself ＋ Deal super powerful damage & decrease DEF (3 turns) & decrease Critical Rate (3 turns) to a single enemy",
       "kr": "자신에게 근성 상태 부여(1회・1턴)＆보구 위력 UP(1턴)<오버차지로 효과 UP> ＋ 적 하나에게 초강력한 공격＆방어력 DOWN(3턴)＆크리티컬 발생률 DOWN(3턴)"
     },
-    "自身にガッツ状態を付与(1回・3ターン・他のガッツ状態と重複可能)＆高確率で発動するガッツ状態を付与(3ターン・他の確率発動でないガッツ状態と重複可能▲)＆「ガッツ発動時に味方全体▲の宝具威力をアップ(5ターン)する状態」を付与(3ターン)＆「被ダメージ時に自身のクリティカル威力をアップ(5ターン)する状態」を付与(3ターン)▲＆ターゲット集中状態を付与(3ターン)": {
-      "na": "Apply Guts (1 time, 3 turns, stackable with other Guts) & apply Guts (3 turns, stackable with other Guts that don't activate by chance) ▲ with a high activation chance & apply a state that \"increases NP Strength (5 turns) for all allies ▲ when Guts is triggered\" (3 turns) & apply \"a state that increases your Critical Strength (5 turns) when damaged\" (3 turns) ▲ & apply Target Focus (3 turns) for yourself"
-    },
     "自身にガッツ状態を付与(1回・5ターン)＆クリティカル威力をアップ(3ターン)＆〔行動不能〕特攻状態を付与(3ターン)▲＆NPを増やす▲": {
       "na": "Apply Guts (1 time, 5 turns) & increase Critical Strength (3 turns) & apply Special Attack [Immobilize] (3 turns) ▲ & increase NP Gauge ▲ for yourself"
     },
