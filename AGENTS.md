@@ -15,6 +15,9 @@ Two CLIs in one uv-managed Python package (src layout, Python >= 3.12):
 
 See `docs/fga_data_parser.md` and `docs/fgo_translate.md` for data-format
 knowledge, design decisions, and future ideas before changing behavior.
+The evidence behind the ascension data — Atlas fields, Chaldea source
+references, data snapshots and edge cases — is in `docs/servant_ascension.md`;
+re-check its listed queries when the data moves.
 
 ## Critical rules
 
