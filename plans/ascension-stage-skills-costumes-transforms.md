@@ -224,3 +224,132 @@ name, `collect_used_texts` tolerates new string leaves, and
   `.proto` change.
 - Out of scope (possible follow-ups): costume-name translations in
   `fgo-translate`, class passives, quest-gated upgrade chains.
+
+---
+
+# Follow-up: coordinate ascension stages with the asset group
+
+- **Status:** implemented and verified
+- **Scope:** `protos/fga_data_parser/common.proto`, `servant.proto` (comments
+  only), `src/fga_data_parser/skill.py`, `servant.py`, `pipeline.py`,
+  `tests/`, `docs/fga_data_parser.md`
+
+## Context
+
+The app displays servant assets through `ServantAssets`, whose `ascension`
+maps are keyed by the game's four ascensions (`"1"`–`"4"` on `faces` and
+`chara_graph`). The stage data above is keyed by `limitCount` 0–4, so the two
+disagree in numbering and the app has to know the game's conversion itself.
+
+Chaldea bridges the same gap with two constants
+(`BattleUtils.limitCountToDisp` and `limitCountToStage`,
+`lib/app/battle/utils/battle_utils.dart:539-545`), confirmed by Atlas
+`spriteModel`:
+
+| limitCount | 0 | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|---|
+| ascension stage (art, asset key) | 1 | 2 | 2 | 3 | 4 |
+| sprite (`commands`/`status` key) | 1 | 2 | 2 | 3 | 3 |
+
+**User decisions:** the asset maps' 1–4 becomes the one ascension number
+everywhere; `costume` asset maps keep their figure-id keys (`costumes` is the
+bridge).
+
+## Design
+
+1. **One ascension number, 1–4.** It is the key of every `ascension` asset
+   map and the value of every ascension in the stage data.
+2. **Stage data is converted from limitCount.** Constant
+   `ASCENSION_STAGE_BY_LIMIT_COUNT = {0: 1, 1: 2, 2: 2, 3: 3, 4: 4}`; an
+   unknown limitCount raises, like the strict gates.
+   - `Skill.unlock_ascension`: 0→1, 1→2, 2→2 (Mash's seven), 3→3, 4→4.
+     Mystic codes stay 0 (no ascensions).
+   - `SkillLocked.ascension` in `locked`/`displaced`: gate figure 3 still
+     expands to stages 3 and 4 (numbers unchanged; constant renamed to
+     `_ASCENSION_GATE_STAGES`).
+   - `TransformDetail.ascension` from `SetLimitCount`: Melusine 3→3;
+     Ptolemaios 3→3 and 1→2.
+3. **Asset maps.**
+   - `faces`, `chara_graph`, `transform_group`: keys are already stages,
+     untouched.
+   - `commands`, `status`: gain key `"4"` as an alias of `"3"`, so every
+     `ascension` map has all four stages.
+   - `costume`: untouched, keyed by figure id.
+4. **Lookup rule for the app** (documented in the protos):
+   - stage 1–4 → `assets.<group>.ascension[str(stage)]`
+   - costume id → `costumes[id].battle_chara_id` →
+     `assets.<group>.costume[str(figure)]`
+
+**Known trade-off:** limitCounts 1 and 2 share stage 2, so Mash's third skill
+reads as unlocked from stage 2 (exact at her 2nd ascension, one step early at
+her 1st). Side benefit: `SkillLocked` can now express all four ascensions,
+since 0 is never a real stage.
+
+## Implementation
+
+1. **Protos (comments only)** — common.proto: the `Skill` formula,
+   `SkillLocked` (1–4), `unlock_ascension` (values, Mash note, 0 = mystic
+   codes), `TransformDetail.ascension`. servant.proto: `ServantAssetGroup`
+   key scheme per map, sprite alias, `Costume.battle_chara_id`. Regenerate
+   bindings.
+2. **`skill.py`** — `ASCENSION_STAGE_BY_LIMIT_COUNT`, `ascension_stage()`,
+   used by `_transform_function`; comments.
+3. **`pipeline.py`** — `_parse_skills` converts `condLimitCount` for servants
+   only (`svt_id is not None`); `_gate_stages`/`_stage_lock`/`_stages` move to
+   stage terms; `_build_servant_assets` aliases `"4"` → `"3"` on
+   `commands`/`status`.
+4. **`servant.py`** — key-scheme comment on `ServantAssetGroup`.
+5. No change: `pb.py` (pass-through), `cli.py`, `fgo_translate`,
+   `tests/test_pb.py`, `tests/test_cli.py`.
+6. **Tests** — `test_pipeline.py`: unlock 0/1/2/3/4 → 1/2/2/3/4, unknown
+   limitCount raises, sprite alias, Ptolemaios-shaped transform
+   (SetLimitCount 1 → 2), mystic-code comment fix. `test_skill.py`:
+   SetLimitCount 0 → 1 and 1 → 2.
+7. **Docs** — "Servant assets", "Ascension stages and skill availability",
+   "transformServant svals", gated-skills section, schema-decision bullets.
+
+## Behavior changes to existing output
+
+- `unlock_ascension`: 605 skills 0→1, 595 skills 1→2, Mash's 7 stay 2; 567 at
+  3 and 31 at 4 unchanged.
+- `transform.ascension`: Ptolemaios 2281675 goes 1→2.
+- `commands`/`status` `ascension`: new `"4"` entry on all 478 servants.
+- Unchanged: `locked`/`displaced`, `faces`/`chara_graph` keys, all `costume`
+  maps, mystic codes.
+
+## Verify
+
+1. Baseline JP run on the unmodified code, copied to a temp directory.
+2. `uv run python scripts/generate_proto.py`
+3. `uv run pytest`
+4. `uv run ruff format .` + `uv run ruff check .`
+5. JP smoke run, then jq against the baseline:
+   - the before/after diff shows only the three changes above;
+   - every servant: the four `ascension` maps have keys `["1","2","3","4"]`
+     and `commands.ascension["4"] == commands.ascension["3"]`;
+   - `unlock_ascension` values are only 1–4, distributed 605/602/567/31;
+   - 4000100, 205000, 304800: gates and transforms as listed in the design;
+   - invariant: every ascension in `locked`/`displaced`/`transform.ascension`
+     is 1–4 and has a key in that servant's `faces.ascension`; every costume
+     id resolves through `costumes` to a key in `faces.costume`;
+   - `mystic_code_data.json`: `unlock_ascension` still 0.
+
+## Notes
+
+- **Verification result:** 180 tests, ruff format/check and a JP
+  smoke run pass. The baseline (unmodified code) and the new output are
+  identical once the three changes above are applied, and `mystic_code_data`
+  and `craft_essence_data` are byte-identical. Every `ascension` map has the
+  keys `1`–`4` except the `chara_graph` of the four `collection_no == 0` forms
+  (the pre-existing special case). Every stage in `locked`/`displaced`/
+  `transform.ascension` is 1–4 and has an asset key; every costume stage
+  resolves through `costumes`.
+- **Corrections while implementing:**
+  - The unlock counts were first taken from the raw export, which also counts
+    non-playable and not-yet-live skills; the output numbers are
+    605/595/7/567/31 by limitCount.
+  - Mystic-code skills do carry `condLimitCount` (always 0) in real data; the
+    old test comment claimed otherwise. They keep `unlock_ascension` 0 because
+    they have no ascensions, not because the key is missing.
+  - The costume key count is 614 in the JP output (608 was the raw-export
+    figure), 8 of them untabled.
