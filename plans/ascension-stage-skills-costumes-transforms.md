@@ -352,4 +352,5 @@ since 0 is never a real stage.
     old test comment claimed otherwise. They keep `unlock_ascension` 0 because
     they have no ascensions, not because the key is missing.
   - The costume key count is 614 in the JP output (608 was the raw-export
-    figure), 8 of them untabled.
+    figure), 6 of them untabled (8 in the raw export, four groups each; the
+    hidden forms' `chara_graph` is emptied).
