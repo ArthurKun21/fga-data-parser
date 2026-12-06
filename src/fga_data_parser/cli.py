@@ -15,6 +15,8 @@ logger = logging.getLogger(__name__)
 # All five game servers; JP first because it anchors the translation table.
 REGIONS = ("JP", "CN", "TW", "KR", "NA")
 SERVANT_URL = "https://api.atlasacademy.io/export/{region}/nice_servant.json"
+# The basic export is the only one that lists each servant's costumes.
+BASIC_SERVANT_URL = "https://api.atlasacademy.io/export/{region}/basic_servant.json"
 MYSTIC_CODE_URL = "https://api.atlasacademy.io/export/{region}/nice_mystic_code.json"
 CRAFT_ESSENCE_URL = "https://api.atlasacademy.io/export/{region}/nice_equip.json"
 
@@ -91,7 +93,13 @@ def _write_proto(
 def _parse_region(output_dir: Path, region: str, *, force: bool) -> None:
     servant_file = _region_file(output_dir, "nice_servant", region)
     download_data(servant_file, SERVANT_URL.format(region=region), force=force)
-    servants = build_servants(read_data(servant_file), region=region)
+    basic_servant_file = _region_file(output_dir, "basic_servant", region)
+    download_data(basic_servant_file, BASIC_SERVANT_URL.format(region=region), force=force)
+    servants = build_servants(
+        read_data(servant_file),
+        region=region,
+        raw_basic_servants=read_data(basic_servant_file),
+    )
     servant_output = _region_file(output_dir, "servant_data", region)
     write_data(servant_output, servants)
     servant_pb_output = _write_proto(servant_output, servants, servants_to_bytes, region=region)

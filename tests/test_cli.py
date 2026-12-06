@@ -11,8 +11,25 @@ from fga_data_parser import cli
 def _raw_data() -> dict[str, list[dict[str, Any]]]:
     return {
         "nice_servant": [make_servant()],
+        "basic_servant": [make_basic_servant()],
         "nice_mystic_code": [make_mystic_code()],
         "nice_equip": [make_equip()],
+    }
+
+
+def make_basic_servant() -> dict[str, Any]:
+    return {
+        "id": 100100,
+        "collectionNo": 2,
+        "type": "normal",
+        "costume": {
+            "100130": {
+                "id": 11,
+                "costumeCollectionNo": 41,
+                "battleCharaId": 100130,
+                "shortName": "風王結界",
+            }
+        },
     }
 
 
@@ -42,8 +59,18 @@ def test_cli_writes_jp_proto_and_region_suffixed_json(tmp_path, monkeypatch) -> 
     assert (tmp_path / "craft_essence_data.na.json").exists()
     assert not (tmp_path / "craft_essence_data.na.pb").exists()
     assert (tmp_path / "nice_servant.na.json").exists()
+    assert (tmp_path / "basic_servant.na.json").exists()
     # The FGA-facing name fixes only apply to the JP output.
     jp = json.loads((tmp_path / "servant_data.json").read_text())
     na = json.loads((tmp_path / "servant_data.na.json").read_text())
     assert jp[0]["name"] == "Artoria Pendragon"
     assert na[0]["name"] == "Altria Pendragon"
+    # Costumes come from the same region's basic export.
+    costume = {
+        "id": 11,
+        "battle_chara_id": 100130,
+        "short_name": "風王結界",
+        "costume_collection_no": 41,
+    }
+    assert jp[0]["costumes"] == [costume]
+    assert na[0]["costumes"] == [costume]

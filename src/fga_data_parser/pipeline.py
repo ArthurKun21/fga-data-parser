@@ -1,4 +1,5 @@
 import logging
+from collections import defaultdict
 from typing import Any
 
 from .craft_essence import CraftEssence, CraftEssenceAssets, CraftEssenceSkill
@@ -7,6 +8,7 @@ from .mystic_code import Assets, MysticCode
 from .servant import (
     AppendPassive,
     AppendPassiveSkill,
+    Costume,
     NoblePhantasm,
     Servant,
     ServantAssetGroup,
@@ -24,16 +26,32 @@ PLAYABLE_TYPES = {"normal", "heroine"}
 # ...) are deliberately not captured.
 EQUIP_WITH_TARGET_COSTUME = "equipWithTargetCostume"
 
+# Stages from here on are costume ids; below are the ascension limitCounts 0-4.
+COSTUME_ID_MIN = 11
 
-def build_servants(raw_servants: list[dict[str, Any]], *, region: str = "JP") -> list[Servant]:
+# A gate's condNum is the servant's figure id, not a limitCount: the ascension
+# figures are ids 0, 1 and 3, and figure 3 is the sprite of limitCounts 3 and 4.
+# Only 3 is observed. Any other ascension figure is unverified, so it fails
+# loudly like the strict enums.
+_ASCENSION_GATE_LIMIT_COUNTS = {3: (3, 4)}
+
+
+def build_servants(
+    raw_servants: list[dict[str, Any]],
+    *,
+    region: str = "JP",
+    raw_basic_servants: list[dict[str, Any]] | None = None,
+) -> list[Servant]:
     """Convert raw Atlas servant data into Servant models, sorted by collection number.
 
     The FGA-facing name fixes and dedupe suffixes only apply to JP names;
     other regions must keep their official text because it feeds the
-    translation table as values.
+    translation table as values. raw_basic_servants is the same region's
+    basic_servant export, the only source of the costume table.
     """
     playable = [raw for raw in raw_servants if raw.get("type") in PLAYABLE_TYPES]
     playable.sort(key=lambda raw: raw.get("collectionNo", 0))
+    basic_by_id = {raw.get("id", 0): raw for raw in raw_basic_servants or []}
 
     servant_list: list[Servant] = []
 
@@ -55,8 +73,14 @@ def build_servants(raw_servants: list[dict[str, Any]], *, region: str = "JP") ->
             )
             name = _dedupe_name(name, class_name=class_name, seen=name_cache)
 
+        servant_id = raw.get("id", 0)
+        skills = _parse_skills(raw.get("skills", []), svt_id=servant_id)
+        nps = _build_nps(raw.get("noblePhantasms", []), svt_id=servant_id)
+        _apply_displacements(skills)
+        _apply_displacements(nps)
+
         servant = Servant(
-            id=raw.get("id", 0),
+            id=servant_id,
             collection_no=raw.get("collectionNo", 0),
             name=name,
             class_name=class_name,
@@ -66,9 +90,10 @@ def build_servants(raw_servants: list[dict[str, Any]], *, region: str = "JP") ->
                 raw.get("extraAssets", {}), collection_no=raw.get("collectionNo", 0)
             ),
             gender=raw.get("gender", ""),
-            nps=_build_nps(raw.get("noblePhantasms", [])),
-            skills=_parse_skills(raw.get("skills", [])),
+            nps=nps,
+            skills=skills,
             append_passives=_build_append_passives(raw.get("appendPassive", [])),
+            costumes=_build_costumes(basic_by_id.get(servant_id)),
         )
         servant_list.append(servant)
 
@@ -239,7 +264,30 @@ def _build_append_passives(raw_append_passives: list[dict[str, Any]]) -> list[Ap
     return append_passives
 
 
-def _build_nps(raw_nps: list[dict[str, Any]]) -> list[NoblePhantasm]:
+def _build_costumes(basic_servant: dict[str, Any] | None) -> list[Costume]:
+    """Convert a basic_servant entry's "costume" map into Costume models, sorted by id.
+
+    The map is keyed by figure id and also lists the ascension figures (ids 0,
+    1, 3), which are plain ascension stages rather than costumes, so they are
+    skipped.
+    """
+    costumes: list[Costume] = []
+    for raw in (basic_servant or {}).get("costume", {}).values():
+        if raw.get("id", 0) < COSTUME_ID_MIN:
+            continue
+        costumes.append(
+            Costume(
+                id=raw.get("id", 0),
+                battle_chara_id=raw.get("battleCharaId", 0),
+                short_name=raw.get("shortName", ""),
+                costume_collection_no=raw.get("costumeCollectionNo", 0),
+            )
+        )
+    costumes.sort(key=lambda costume: costume.id)
+    return costumes
+
+
+def _build_nps(raw_nps: list[dict[str, Any]], *, svt_id: int | None = None) -> list[NoblePhantasm]:
     """Convert raw Atlas NP dicts into NoblePhantasm models.
 
     NPs with an empty functions list are placeholders for not-yet-live entries
@@ -259,8 +307,7 @@ def _build_nps(raw_nps: list[dict[str, Any]]) -> list[NoblePhantasm]:
             # The top-level releaseConditions alone drop conditions that the
             # per-entry npSvts list still carries, so both are scanned.
             locked=_equip_costume_locks(
-                [raw.get("releaseConditions")]
-                + [svt.get("releaseConditions") for svt in raw.get("npSvts", [])]
+                [raw.get("releaseConditions"), *raw.get("npSvts", [])], svt_id=svt_id
             ),
         )
         nps.append(np)
@@ -276,24 +323,74 @@ def _noble_phantasm_targets(raw_np: dict[str, Any]) -> list[NoblePhantasmTarget]
 
 
 def _equip_costume_locks(
-    release_conditions: list[list[dict[str, Any]] | None],
+    sources: list[dict[str, Any] | list[dict[str, Any]] | None],
+    *,
+    svt_id: int | None,
 ) -> list[SkillLocked]:
-    """Collect the stage gates an entry is pinned to, sorted; empty = ungated.
+    """Collect the stages an entry is gated to, sorted; empty = ungated.
 
-    Conditions are OR'd across skillSvts/npSvts entries; within one entry's list
-    they can be AND'd with other cond types (observed: questClear), which are
-    ignored here. Costumes occupy limitCounts 11+, ascensions 0-4.
+    A source is a skillSvts/npSvts row or a bare conditions list (an NP's
+    top-level releaseConditions). The rows also cover other servants sharing
+    the skill or NP, which are skipped. Conditions are OR'd across sources;
+    within one source they can be AND'd with other cond types (observed:
+    questClear), which are ignored here.
     """
-    locks: dict[int, SkillLocked] = {}
-    for conditions in release_conditions:
+    stages: set[int] = set()
+    for source in sources:
+        conditions = source
+        if isinstance(source, dict):
+            if source.get("svtId") != svt_id:
+                continue
+            conditions = source.get("releaseConditions")
         for condition in conditions or []:
             if condition.get("condType") == EQUIP_WITH_TARGET_COSTUME:
-                limit_count = condition["condNum"]
-                locks[limit_count] = SkillLocked(
-                    costume=limit_count if limit_count >= 11 else None,
-                    ascension=None if limit_count >= 11 else limit_count,
-                )
-    return [locks[limit_count] for limit_count in sorted(locks)]
+                stages.update(_gate_stages(condition["condNum"]))
+    return [_stage_lock(stage) for stage in sorted(stages)]
+
+
+def _gate_stages(cond_num: int) -> tuple[int, ...]:
+    """The stages a gate's condNum applies to: a costume id is one costume stage."""
+    if cond_num >= COSTUME_ID_MIN:
+        return (cond_num,)
+    try:
+        return _ASCENSION_GATE_LIMIT_COUNTS[cond_num]
+    except KeyError:
+        raise ValueError(f"Unknown ascension figure in a stage gate: {cond_num}") from None
+
+
+def _stage_lock(limit_count: int) -> SkillLocked:
+    return SkillLocked(
+        costume=limit_count if limit_count >= COSTUME_ID_MIN else None,
+        ascension=None if limit_count >= COSTUME_ID_MIN else limit_count,
+    )
+
+
+def _stages(locks: list[SkillLocked]) -> list[int]:
+    """The limitCounts of stage entries, flattened."""
+    stages: list[int] = []
+    for lock in locks:
+        stage = lock.costume if lock.costume is not None else lock.ascension
+        if stage is not None:
+            stages.append(stage)
+    return stages
+
+
+def _apply_displacements(entries: list[Skill] | list[NoblePhantasm]) -> None:
+    """Fill in where a gated entry of the same slot takes over.
+
+    At a stage a gated entry applies to, it replaces the entries of its slot
+    that are not gated to that stage: U-Olga Marie's kit swap at ascension 3,
+    Mash's base kit while in Ortinax. Priority is no signal, since Elisabeth's
+    gated NPs have a lower priority than the NP they replace.
+    """
+    slots: dict[int, list[Skill] | list[NoblePhantasm]] = defaultdict(list)
+    for entry in entries:
+        slots[entry.num].append(entry)
+    for slot in slots.values():
+        gated_stages = {stage for entry in slot for stage in _stages(entry.locked)}
+        for entry in slot:
+            own_stages = set(_stages(entry.locked))
+            entry.displaced = [_stage_lock(stage) for stage in sorted(gated_stages - own_stages)]
 
 
 def _transform_target_ids(raw_servant: dict[str, Any]) -> set[int]:
@@ -323,11 +420,14 @@ def _parse_skills(
     raw_skills: list[dict[str, Any]],
     *,
     num_from_index: bool = False,
+    svt_id: int | None = None,
 ) -> list[Skill]:
     """Convert raw Atlas skill dicts into Skill models.
 
     num_from_index: mystic code skills all report num 0 in the Atlas export
     (an Atlas bug), so their position is used as the skill number instead.
+
+    svt_id: the servant owning the skills, picking its rows out of skillSvts.
 
     Skills with an empty functions list are placeholders for not-yet-live
     entries (newly released servants ship them while still locked) and are
@@ -344,9 +444,8 @@ def _parse_skills(
             cooldown=raw.get("coolDown", []),
             scripts=raw.get("script", {}),
             functions=raw.get("functions", []),
-            locked=_equip_costume_locks(
-                [entry.get("releaseConditions") for entry in raw.get("skillSvts", [])]
-            ),
+            locked=_equip_costume_locks(raw.get("skillSvts", []), svt_id=svt_id),
+            unlock_ascension=raw.get("condLimitCount", 0),
         )
         skill_list.append(skill)
     return skill_list

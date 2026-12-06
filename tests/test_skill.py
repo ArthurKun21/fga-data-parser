@@ -19,6 +19,7 @@ def create_skill(
     scripts: dict[str, Any] | None = None,
     functions: list[dict[str, Any]] | None = None,
     locked: list[SkillLocked] | None = None,
+    unlock_ascension: int = 0,
 ) -> Skill:
     return Skill.create(
         id=1,
@@ -30,6 +31,7 @@ def create_skill(
         scripts={} if scripts is None else scripts,
         functions=[] if functions is None else functions,
         locked=[] if locked is None else locked,
+        unlock_ascension=unlock_ascension,
     )
 
 
@@ -84,6 +86,12 @@ def test_locked_gates_are_carried_through() -> None:
     skill = create_skill(locked=[SkillLocked(costume=12), SkillLocked(ascension=3)])
 
     assert skill.locked == [SkillLocked(costume=12), SkillLocked(ascension=3)]
+
+
+def test_unlock_ascension_is_carried_through() -> None:
+    skill = create_skill(unlock_ascension=3)
+
+    assert skill.unlock_ascension == 3
 
 
 def test_empty_cooldown_defaults_to_zero() -> None:
@@ -226,6 +234,47 @@ def test_transform_with_act_select_index() -> None:
             target=SkillTarget.TRANSFORM,
             act_select_index=1,
             transform=TransformDetail(target=505700, ascension=0),
+        )
+    ]
+
+
+def test_transform_without_set_limit_count_keeps_the_stage() -> None:
+    # Jekyll & Hyde-shaped: a plain form change, no SetLimitCount.
+    skill = create_skill(
+        functions=[
+            {
+                "funcType": "transformServant",
+                "funcTargetType": "self",
+                "svals": [{"Value": 600710}],
+            }
+        ]
+    )
+
+    assert skill.functions == [
+        ScriptFunction(
+            target=SkillTarget.TRANSFORM,
+            transform=TransformDetail(target=600710, ascension=None),
+        )
+    ]
+
+
+def test_transform_with_user_specified_limit_count_keeps_the_stage() -> None:
+    # Francesca-shaped: UseUserSpecifiedLimitCount 1 means the servant keeps
+    # the player's ascension, whatever SetLimitCount says.
+    skill = create_skill(
+        functions=[
+            {
+                "funcType": "transformServant",
+                "funcTargetType": "self",
+                "svals": [{"Value": 505600, "SetLimitCount": 0, "UseUserSpecifiedLimitCount": 1}],
+            }
+        ]
+    )
+
+    assert skill.functions == [
+        ScriptFunction(
+            target=SkillTarget.TRANSFORM,
+            transform=TransformDetail(target=505600, ascension=None),
         )
     ]
 

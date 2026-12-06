@@ -40,10 +40,11 @@ class NoblePhantasm3Update:
 @dataclass
 class TransformDetail:
     # target: id of the servant being transformed into (raw svals "Value").
-    # ascension: ascension of the transform target (raw svals "SetLimitCount");
-    # only meaningful when target is the servant's own id.
+    # ascension: the stage the servant is transformed into (raw svals
+    # "SetLimitCount"); None when the servant keeps its current stage. Only
+    # meaningful when target is the servant's own id.
     target: int
-    ascension: int
+    ascension: int | None = None
 
 
 @dataclass
@@ -62,9 +63,9 @@ class ScriptFunction:
 
 @dataclass
 class SkillLocked:
-    # One stage gate: exactly one side is meaningful. costume carries the
-    # limitCount of a costume stage (11+), ascension that of an ascension
-    # stage (0-4); None = not that kind of gate.
+    # One stage: exactly one side is meaningful. costume carries the limitCount
+    # of a costume stage (11+), ascension that of an ascension stage (0-4);
+    # None = not that kind of stage.
     costume: int | None = None
     ascension: int | None = None
 
@@ -81,6 +82,12 @@ class Skill:
     # Stage gates (see SkillLocked); empty = available in every form
     # (see pipeline._equip_costume_locks).
     locked: list[SkillLocked] = field(default_factory=list)
+    # Stages where a gated skill of the same slot takes over (see
+    # pipeline._apply_displacements); empty = never displaced.
+    displaced: list[SkillLocked] = field(default_factory=list)
+    # limitCount the servant must have reached to unlock the skill (raw
+    # "condLimitCount").
+    unlock_ascension: int = 0
 
     @classmethod
     def create(
@@ -94,6 +101,7 @@ class Skill:
         scripts: dict[str, Any],
         functions: list[dict[str, Any]],
         locked: list[SkillLocked],
+        unlock_ascension: int = 0,
     ) -> Self:
         """
         Create a new Skill instance from raw Atlas data.
@@ -118,6 +126,8 @@ class Skill:
             locked (list[SkillLocked]):
                 The stages this skill is gated to; empty when it is available
                 in every form.
+            unlock_ascension (int):
+                The ascension the skill unlocks at; 0 by default.
 
         Returns:
             Skill: A new instance of the Skill class.
@@ -146,6 +156,7 @@ class Skill:
             cooldown=max(cooldown, default=0),
             functions=script_functions,
             locked=locked,
+            unlock_ascension=unlock_ascension,
         )
 
     @staticmethod
@@ -358,8 +369,10 @@ class Skill:
         Build the Transform entry from a transformServant function.
 
         The payload needs the transform target's servant id (svals "Value") and
-        its ascension (svals "SetLimitCount"); without svals there is nothing
-        to record, so only the target survives.
+        the stage it is transformed into (svals "SetLimitCount"). The stage is
+        None when the servant keeps its current one: no SetLimitCount, or
+        UseUserSpecifiedLimitCount is 1. Without svals there is nothing to
+        record, so only the target survives.
 
         Args:
             function (dict[str, Any]): The raw transformServant function.
@@ -372,12 +385,15 @@ class Skill:
             return ScriptFunction(target=SkillTarget.TRANSFORM)
 
         transform_info = svals[0]
+        keeps_stage = "SetLimitCount" not in transform_info or (
+            transform_info.get("UseUserSpecifiedLimitCount") == 1
+        )
         return ScriptFunction(
             target=SkillTarget.TRANSFORM,
             act_select_index=Skill._act_select_index(function),
             transform=TransformDetail(
                 target=transform_info.get("Value", 0),
-                ascension=transform_info.get("SetLimitCount", 0),
+                ascension=None if keeps_stage else transform_info["SetLimitCount"],
             ),
         )
 

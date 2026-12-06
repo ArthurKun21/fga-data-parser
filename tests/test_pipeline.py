@@ -15,10 +15,11 @@ from fga_data_parser.pipeline import build_craft_essences, build_mystic_codes, b
 from fga_data_parser.servant import (
     AppendPassive,
     AppendPassiveSkill,
+    Costume,
     ServantAssetGroup,
     ServantAssets,
 )
-from fga_data_parser.skill import Choice2Detail, ScriptFunction, Skill, SkillLocked
+from fga_data_parser.skill import Choice2Detail, ScriptFunction, Skill, SkillLocked, TransformDetail
 
 
 def make_servant(**overrides: Any) -> dict[str, Any]:
@@ -153,6 +154,26 @@ def skill_svts_entry(svt_id: int, release_conditions: list[dict[str, Any]]) -> d
     }
 
 
+def stage_gated_skill(
+    skill_id: int,
+    num: int,
+    svt_id: int,
+    release_conditions: list[list[dict[str, Any]]],
+) -> dict[str, Any]:
+    """A live slot `num` skill with one skillSvts row per condition list."""
+    return {
+        "id": skill_id,
+        "num": num,
+        "name": f"Skill {skill_id}",
+        "detail": "Detail.",
+        "icon": "icon.png",
+        "coolDown": [8],
+        "script": {},
+        "functions": live_functions(),
+        "skillSvts": [skill_svts_entry(svt_id, conditions) for conditions in release_conditions],
+    }
+
+
 def test_filters_out_non_playable_servants() -> None:
     servants = build_servants([make_servant(type="enemy"), make_servant(id=2)])
 
@@ -200,7 +221,8 @@ def test_np_with_transform_function_is_marked() -> None:
 
 def test_np_collects_stage_locks_from_top_level_and_np_svts() -> None:
     # Mash-shaped: the top-level releaseConditions drop condNum 12, which the
-    # per-entry npSvts list still carries.
+    # per-entry npSvts list still carries. The row of the NPC sharing the NP is
+    # not hers, so its gate is ignored.
     raw_np = {
         "id": 800105,
         "num": 1,
@@ -212,17 +234,19 @@ def test_np_collects_stage_locks_from_top_level_and_np_svts() -> None:
             {
                 "svtId": 800100,
                 "releaseConditions": [costume_condition(12), costume_condition(13)],
-            }
+            },
+            skill_svts_entry(800101, [costume_condition(19)]),
         ],
     }
 
-    (servant,) = build_servants([make_servant(noblePhantasms=[raw_np])])
+    (servant,) = build_servants([make_servant(id=800100, noblePhantasms=[raw_np])])
 
     assert servant.nps[0].locked == [SkillLocked(costume=12), SkillLocked(costume=13)]
 
 
 def test_np_collects_stage_locks_without_np_svts() -> None:
-    # Melusine-shaped: dragon ascension (3) OR costume stage (13).
+    # Melusine-shaped: dragon ascension figure 3 (limitCounts 3 and 4) OR the
+    # costume stage (13).
     raw_np = {
         "id": 304802,
         "num": 1,
@@ -232,9 +256,13 @@ def test_np_collects_stage_locks_without_np_svts() -> None:
         "releaseConditions": [costume_condition(3), costume_condition(13, cond_group=1)],
     }
 
-    (servant,) = build_servants([make_servant(noblePhantasms=[raw_np])])
+    (servant,) = build_servants([make_servant(id=304800, noblePhantasms=[raw_np])])
 
-    assert servant.nps[0].locked == [SkillLocked(ascension=3), SkillLocked(costume=13)]
+    assert servant.nps[0].locked == [
+        SkillLocked(ascension=3),
+        SkillLocked(ascension=4),
+        SkillLocked(costume=13),
+    ]
 
 
 def test_np_without_release_conditions_has_no_locks() -> None:
@@ -582,7 +610,8 @@ def test_skill_unnamed_choice_buttons_fall_back_to_buff_details() -> None:
 
 def test_skill_collects_costume_locks() -> None:
     # Mash-shaped: the gated skill's skillSvts entries pin it to the Ortenaus
-    # costumes; the AND'd questClear condition is deliberately ignored.
+    # costumes; the AND'd questClear condition is deliberately ignored. The row
+    # of the NPC sharing the skill is not hers, so its gate is ignored too.
     raw_skill = {
         "id": 459550,
         "num": 1,
@@ -607,18 +636,18 @@ def test_skill_collects_costume_locks() -> None:
                 ],
             ),
             skill_svts_entry(800100, [costume_condition(12)]),
-            skill_svts_entry(9942770, []),
+            skill_svts_entry(9942770, [costume_condition(17)]),
         ],
     }
 
-    (servant,) = build_servants([make_servant(skills=[raw_skill])])
+    (servant,) = build_servants([make_servant(id=800100, skills=[raw_skill])])
 
     assert servant.skills[0].locked == [SkillLocked(costume=12), SkillLocked(costume=13)]
 
 
 def test_skill_collects_locks_across_cond_groups() -> None:
-    # Melusine-shaped: one entry gated to the dragon ascension (3) OR the
-    # costume stage (13).
+    # Melusine-shaped: one entry gated to the dragon ascension figure 3 (so
+    # limitCounts 3 and 4) OR the costume stage (13).
     raw_skill = {
         "id": 888575,
         "num": 3,
@@ -633,9 +662,206 @@ def test_skill_collects_locks_across_cond_groups() -> None:
         ],
     }
 
-    (servant,) = build_servants([make_servant(skills=[raw_skill])])
+    (servant,) = build_servants([make_servant(id=304800, skills=[raw_skill])])
 
-    assert servant.skills[0].locked == [SkillLocked(ascension=3), SkillLocked(costume=13)]
+    assert servant.skills[0].locked == [
+        SkillLocked(ascension=3),
+        SkillLocked(ascension=4),
+        SkillLocked(costume=13),
+    ]
+
+
+def test_unknown_ascension_gate_raises() -> None:
+    # Ascension figure 3 is the only verified one; any other fails loudly.
+    raw_skill = stage_gated_skill(2512650, 1, 4000100, [[costume_condition(2)]])
+
+    with pytest.raises(ValueError, match="Unknown ascension figure in a stage gate: 2"):
+        build_servants([make_servant(id=4000100, skills=[raw_skill])])
+
+
+def test_skill_unlock_ascension_comes_from_cond_limit_count() -> None:
+    raw_skills = [
+        stage_gated_skill(92550, 2, 100100, []),
+        {**stage_gated_skill(57550, 3, 100100, []), "condLimitCount": 3},
+    ]
+
+    servant = build_servants([make_servant(skills=raw_skills)])[0]
+
+    assert [skill.unlock_ascension for skill in servant.skills] == [0, 3]
+    assert [skill.displaced for skill in servant.skills] == [[], []]
+
+
+def test_ascension_gated_skill_displaces_the_ungated_slot() -> None:
+    # U-Olga Marie-shaped: the kit gated to ascension figure 3 replaces the
+    # ungated kit at limitCounts 3 and 4; other slots are untouched.
+    raw_skills = [
+        stage_gated_skill(2516650, 1, 4000100, []),
+        stage_gated_skill(2512650, 1, 4000100, [[costume_condition(3)]]),
+        stage_gated_skill(2517450, 2, 4000100, []),
+    ]
+
+    servant = build_servants([make_servant(id=4000100, skills=raw_skills)])[0]
+
+    base, gated, other_slot = servant.skills
+    assert base.locked == []
+    assert base.displaced == [SkillLocked(ascension=3), SkillLocked(ascension=4)]
+    assert gated.locked == [SkillLocked(ascension=3), SkillLocked(ascension=4)]
+    assert gated.displaced == []
+    assert other_slot.displaced == []
+
+
+def test_displacement_ignores_priority() -> None:
+    # Elisabeth-shaped: the gated NPs have a lower priority than the NP they
+    # replace, so priority is no signal.
+    def np(np_id: int, priority: int, release_conditions: list[dict[str, Any]]) -> dict[str, Any]:
+        return {
+            "id": np_id,
+            "num": 1,
+            "priority": priority,
+            "name": f"NP {np_id}",
+            "card": "2",
+            "functions": live_functions(),
+            "releaseConditions": release_conditions,
+        }
+
+    raw_nps = [
+        np(306201, 103, []),
+        np(306202, 102, [costume_condition(3)]),
+        np(306204, 104, [costume_condition(3)]),
+    ]
+
+    (servant,) = build_servants([make_servant(id=306200, noblePhantasms=raw_nps)])
+
+    base, *gated = servant.nps
+    assert base.displaced == [SkillLocked(ascension=3), SkillLocked(ascension=4)]
+    assert [np_.displaced for np_ in gated] == [[], []]
+
+
+def test_costume_gated_skills_displace_each_other() -> None:
+    # Mash-shaped: the base skill yields to every costume kit, and each
+    # costume kit yields to the other costumes' kits.
+    raw_skills = [
+        stage_gated_skill(1000, 1, 800100, []),
+        stage_gated_skill(459550, 1, 800100, [[costume_condition(12)], [costume_condition(13)]]),
+        stage_gated_skill(2476450, 1, 800100, [[costume_condition(17)]]),
+    ]
+
+    servant = build_servants([make_servant(id=800100, skills=raw_skills)])[0]
+
+    base, ortinax, paladin = servant.skills
+    assert base.displaced == [
+        SkillLocked(costume=12),
+        SkillLocked(costume=13),
+        SkillLocked(costume=17),
+    ]
+    assert ortinax.locked == [SkillLocked(costume=12), SkillLocked(costume=13)]
+    assert ortinax.displaced == [SkillLocked(costume=17)]
+    assert paladin.locked == [SkillLocked(costume=17)]
+    assert paladin.displaced == [SkillLocked(costume=12), SkillLocked(costume=13)]
+
+
+def test_ascension_transform_swaps_in_the_gated_kit() -> None:
+    # Tam Lin Lancelot: skill 888550 transforms into her own id at ascension 3,
+    # where skill 888575 and NP 304802 are gated in and take over from it.
+    transform_function = {
+        "funcType": "transformServant",
+        "funcTargetType": "self",
+        "svals": [{"Value": 304800, "SetLimitCount": 3}],
+    }
+    dragon_gates = [[costume_condition(3)], [costume_condition(13, cond_group=1)]]
+    raw_skills = [
+        {**stage_gated_skill(888550, 3, 304800, []), "functions": [transform_function]},
+        stage_gated_skill(888575, 3, 304800, dragon_gates),
+    ]
+    raw_nps = [
+        {
+            "id": np_id,
+            "num": 1,
+            "name": f"NP {np_id}",
+            "card": card,
+            "functions": live_functions(),
+            "releaseConditions": conditions,
+        }
+        for np_id, card, conditions in [
+            (304801, "1", []),
+            (304802, "2", [costume_condition(3), costume_condition(13, cond_group=1)]),
+        ]
+    ]
+
+    servant = build_servants([make_servant(id=304800, skills=raw_skills, noblePhantasms=raw_nps)])[
+        0
+    ]
+
+    before, after = servant.skills
+    assert before.functions == [
+        ScriptFunction(
+            target=SkillTarget.TRANSFORM,
+            transform=TransformDetail(target=304800, ascension=3),
+        )
+    ]
+    assert before.displaced == [
+        SkillLocked(ascension=3),
+        SkillLocked(ascension=4),
+        SkillLocked(costume=13),
+    ]
+    assert after.locked == before.displaced
+    assert after.displaced == []
+    base_np, dragon_np = servant.nps
+    assert base_np.displaced == before.displaced
+    assert dragon_np.locked == before.displaced
+
+
+def test_transform_without_set_limit_count_keeps_the_stage() -> None:
+    (servant,) = build_servants([make_servant(skills=[transform_skill(505600)])])
+
+    assert servant.skills[0].functions == [
+        ScriptFunction(
+            target=SkillTarget.TRANSFORM,
+            transform=TransformDetail(target=505600, ascension=None),
+        )
+    ]
+
+
+def test_costumes_skip_the_ascension_figures_and_are_sorted() -> None:
+    # Melusine-shaped: the costume map also lists her ascension figures.
+    basic_servant = {
+        "id": 100100,
+        "costume": {
+            "100130": {
+                "id": 13,
+                "costumeCollectionNo": 41,
+                "battleCharaId": 100130,
+                "shortName": "赤熱偏位",
+            },
+            "100110": {"id": 1, "costumeCollectionNo": 0, "battleCharaId": 100110, "shortName": ""},
+            "100140": {
+                "id": 11,
+                "costumeCollectionNo": 9,
+                "battleCharaId": 100140,
+                "shortName": "オルテナウス",
+            },
+        },
+    }
+
+    (servant,) = build_servants([make_servant()], raw_basic_servants=[basic_servant])
+
+    assert servant.costumes == [
+        Costume(
+            id=11,
+            battle_chara_id=100140,
+            short_name="オルテナウス",
+            costume_collection_no=9,
+        ),
+        Costume(id=13, battle_chara_id=100130, short_name="赤熱偏位", costume_collection_no=41),
+    ]
+
+
+def test_servant_without_basic_entry_has_no_costumes() -> None:
+    (servant,) = build_servants([make_servant()])
+    (other,) = build_servants([make_servant()], raw_basic_servants=[{"id": 505600}])
+
+    assert servant.costumes == []
+    assert other.costumes == []
 
 
 def test_builds_mystic_codes() -> None:
@@ -644,8 +870,10 @@ def test_builds_mystic_codes() -> None:
     assert mystic_code.id == 200
     assert mystic_code.name == "Chaldea Uniform"
     assert mystic_code.assets == Assets(male="male.png", female="female.png")
-    # Mystic-code skills have no skillSvts, so they are never form-gated.
-    assert mystic_code.skills[0].locked == []
+    # Mystic-code skills have no skillSvts or condLimitCount, so they are
+    # never gated, displaced or locked behind an ascension.
+    skill = mystic_code.skills[0]
+    assert (skill.locked, skill.displaced, skill.unlock_ascension) == ([], [], 0)
 
 
 def test_mystic_code_skill_num_falls_back_to_index() -> None:

@@ -14,6 +14,9 @@ class NoblePhantasm:
     targets: list[NoblePhantasmTarget] = field(default_factory=list)
     # Stage gates (see SkillLocked); empty = available in every form.
     locked: list[SkillLocked] = field(default_factory=list)
+    # Stages where a gated NP of the same slot takes over; empty = never
+    # displaced.
+    displaced: list[SkillLocked] = field(default_factory=list)
 
 
 @dataclass
@@ -48,6 +51,18 @@ class AppendPassive:
 
 
 @dataclass
+class Costume:
+    # id: the stage number (11+) that skill and NP gates refer to.
+    id: int
+    # Figure id: the key of the costume asset maps.
+    battle_chara_id: int
+    short_name: str
+    # Release number over all costumes; 0 for story-only variants a player can
+    # never equip.
+    costume_collection_no: int
+
+
+@dataclass
 class Servant:
     id: int
     collection_no: int
@@ -63,3 +78,5 @@ class Servant:
     # Servant ids this form swaps with (via transform skills or NPs); always
     # references both ways even when the raw data only transforms one way.
     alternate_forms_id: list[int] = field(default_factory=list)
+    # Sorted by id; the ascension figures are not listed.
+    costumes: list[Costume] = field(default_factory=list)
