@@ -33,10 +33,15 @@ message NoblePhantasm {
   repeated SkillLocked displaced = 8;
 }
 
-// Image URLs for one aspect of a servant, keyed by ascension, costume id, etc.
+// Image URLs for one aspect of a servant. The ascension maps are keyed by
+// stage, the same number the skill and NP gates use.
 message ServantAssetGroup {
+  // Keyed by ascension "1"-"4". commands and status ship one sprite for three
+  // stages, so "4" repeats the "3" image.
   map<string, string> ascension       = 1;
+  // Keyed by the costume's figure id (Costume.battle_chara_id), not its id.
   map<string, string> costume         = 2;
+  // Keyed like ascension; a hidden form's costume figure keeps its figure id.
   map<string, string> transform_group = 3;
 }
 

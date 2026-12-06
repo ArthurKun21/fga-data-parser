@@ -6,6 +6,29 @@ from .enums import SkillTarget
 
 logger = logging.getLogger(__name__)
 
+# The ascension stage of each limitCount 0-4. A stage is what the asset maps
+# are keyed by and what the game shows: the second ascension covers
+# limitCounts 1 and 2, the third and fourth are limitCounts 3 and 4.
+ASCENSION_STAGE_BY_LIMIT_COUNT = {0: 1, 1: 2, 2: 2, 3: 3, 4: 4}
+
+
+def ascension_stage(limit_count: int) -> int:
+    """Convert a raw limitCount 0-4 into its ascension stage 1-4.
+
+    Args:
+        limit_count (int): The raw limitCount.
+
+    Returns:
+        int: The ascension stage.
+
+    Raises:
+        ValueError: The limitCount is not 0-4.
+    """
+    try:
+        return ASCENSION_STAGE_BY_LIMIT_COUNT[limit_count]
+    except KeyError:
+        raise ValueError(f"Unknown limitCount: {limit_count}") from None
+
 
 @dataclass
 class Choice2Detail:
@@ -40,9 +63,9 @@ class NoblePhantasm3Update:
 @dataclass
 class TransformDetail:
     # target: id of the servant being transformed into (raw svals "Value").
-    # ascension: the stage the servant is transformed into (raw svals
-    # "SetLimitCount"); None when the servant keeps its current stage. Only
-    # meaningful when target is the servant's own id.
+    # ascension: the ascension stage (1-4) the servant is transformed into
+    # (raw svals "SetLimitCount", a limitCount); None when the servant keeps
+    # its current stage. Only meaningful when target is the servant's own id.
     target: int
     ascension: int | None = None
 
@@ -63,9 +86,9 @@ class ScriptFunction:
 
 @dataclass
 class SkillLocked:
-    # One stage: exactly one side is meaningful. costume carries the limitCount
-    # of a costume stage (11+), ascension that of an ascension stage (0-4);
-    # None = not that kind of stage.
+    # One stage: exactly one side is meaningful. costume carries the id of a
+    # costume stage (11+), ascension that of an ascension stage (1-4); None =
+    # not that kind of stage.
     costume: int | None = None
     ascension: int | None = None
 
@@ -85,8 +108,8 @@ class Skill:
     # Stages where a gated skill of the same slot takes over (see
     # pipeline._apply_displacements); empty = never displaced.
     displaced: list[SkillLocked] = field(default_factory=list)
-    # limitCount the servant must have reached to unlock the skill (raw
-    # "condLimitCount").
+    # Ascension stage (1-4) the servant must have reached to unlock the skill
+    # (raw "condLimitCount" converted); 0 = no ascension requirement.
     unlock_ascension: int = 0
 
     @classmethod
@@ -369,10 +392,10 @@ class Skill:
         Build the Transform entry from a transformServant function.
 
         The payload needs the transform target's servant id (svals "Value") and
-        the stage it is transformed into (svals "SetLimitCount"). The stage is
-        None when the servant keeps its current one: no SetLimitCount, or
-        UseUserSpecifiedLimitCount is 1. Without svals there is nothing to
-        record, so only the target survives.
+        the ascension stage it is transformed into (svals "SetLimitCount", a
+        limitCount). The stage is None when the servant keeps its current one:
+        no SetLimitCount, or UseUserSpecifiedLimitCount is 1. Without svals
+        there is nothing to record, so only the target survives.
 
         Args:
             function (dict[str, Any]): The raw transformServant function.
@@ -393,7 +416,7 @@ class Skill:
             act_select_index=Skill._act_select_index(function),
             transform=TransformDetail(
                 target=transform_info.get("Value", 0),
-                ascension=None if keeps_stage else transform_info["SetLimitCount"],
+                ascension=None if keeps_stage else ascension_stage(transform_info["SetLimitCount"]),
             ),
         )
 

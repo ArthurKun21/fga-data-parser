@@ -233,7 +233,29 @@ def test_transform_with_act_select_index() -> None:
         ScriptFunction(
             target=SkillTarget.TRANSFORM,
             act_select_index=1,
-            transform=TransformDetail(target=505700, ascension=0),
+            # limitCount 0 is the first ascension.
+            transform=TransformDetail(target=505700, ascension=1),
+        )
+    ]
+
+
+def test_transform_into_limit_count_one_is_the_second_ascension() -> None:
+    # Ptolemaios-shaped back-transform: limitCount 1 already shows the second
+    # ascension's art.
+    skill = create_skill(
+        functions=[
+            {
+                "funcType": "transformServant",
+                "funcTargetType": "self",
+                "svals": [{"Value": 205000, "SetLimitCount": 1}],
+            }
+        ]
+    )
+
+    assert skill.functions == [
+        ScriptFunction(
+            target=SkillTarget.TRANSFORM,
+            transform=TransformDetail(target=205000, ascension=2),
         )
     ]
 

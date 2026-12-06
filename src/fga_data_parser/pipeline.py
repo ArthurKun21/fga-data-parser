@@ -14,26 +14,26 @@ from .servant import (
     ServantAssetGroup,
     ServantAssets,
 )
-from .skill import Skill, SkillLocked
+from .skill import Skill, SkillLocked, ascension_stage
 
 logger = logging.getLogger(__name__)
 
 # Only these servant types are playable in FGO.
 PLAYABLE_TYPES = {"normal", "heroine"}
 
-# releaseConditions condType that pins a skill/NP entry to specific limitCount
-# stages (0-4 ascension, 11+ costume). Other cond types (questClear, svtLimit,
-# ...) are deliberately not captured.
+# releaseConditions condType that pins a skill/NP entry to specific stages
+# (1-4 ascension, 11+ costume). Other cond types (questClear, svtLimit, ...)
+# are deliberately not captured.
 EQUIP_WITH_TARGET_COSTUME = "equipWithTargetCostume"
 
-# Stages from here on are costume ids; below are the ascension limitCounts 0-4.
+# Stages from here on are costume ids; below are the ascension stages 1-4.
 COSTUME_ID_MIN = 11
 
-# A gate's condNum is the servant's figure id, not a limitCount: the ascension
-# figures are ids 0, 1 and 3, and figure 3 is the sprite of limitCounts 3 and 4.
+# A gate's condNum is the servant's figure id, not a stage: the ascension
+# figures are ids 0, 1 and 3, and figure 3 is shown at stages 3 and 4.
 # Only 3 is observed. Any other ascension figure is unverified, so it fails
 # loudly like the strict enums.
-_ASCENSION_GATE_LIMIT_COUNTS = {3: (3, 4)}
+_ASCENSION_GATE_STAGES = {3: (3, 4)}
 
 
 def build_servants(
@@ -223,10 +223,15 @@ def _dedupe_name(name: str, *, class_name: str, seen: set[str]) -> str:
 
 
 def _build_servant_assets(extra_assets: dict[str, Any], *, collection_no: int) -> ServantAssets:
-    def asset_group(group: str) -> ServantAssetGroup:
+    def asset_group(group: str, *, sprites: bool = False) -> ServantAssetGroup:
         group_assets = extra_assets.get(group, {})
+        ascension = dict(group_assets.get("ascension", {}))
+        # commands and status ship one sprite for three stages, so stages 3
+        # and 4 share it: every ascension map then answers all four stage keys.
+        if sprites and "3" in ascension:
+            ascension["4"] = ascension["3"]
         return ServantAssetGroup(
-            ascension=group_assets.get("ascension", {}),
+            ascension=ascension,
             costume=group_assets.get("costume", {}),
             transform_group=group_assets.get("transformGroup", {}),
         )
@@ -240,8 +245,8 @@ def _build_servant_assets(extra_assets: dict[str, Any], *, collection_no: int) -
     return ServantAssets(
         chara_graph=chara_graph,
         faces=asset_group("faces"),
-        commands=asset_group("commands"),
-        status=asset_group("status"),
+        commands=asset_group("commands", sprites=True),
+        status=asset_group("status", sprites=True),
     )
 
 
@@ -349,24 +354,28 @@ def _equip_costume_locks(
 
 
 def _gate_stages(cond_num: int) -> tuple[int, ...]:
-    """The stages a gate's condNum applies to: a costume id is one costume stage."""
+    """The stages a gate's condNum applies to.
+
+    A costume id is one costume stage, an ascension figure the stages its
+    sprite is shown at.
+    """
     if cond_num >= COSTUME_ID_MIN:
         return (cond_num,)
     try:
-        return _ASCENSION_GATE_LIMIT_COUNTS[cond_num]
+        return _ASCENSION_GATE_STAGES[cond_num]
     except KeyError:
         raise ValueError(f"Unknown ascension figure in a stage gate: {cond_num}") from None
 
 
-def _stage_lock(limit_count: int) -> SkillLocked:
+def _stage_lock(stage: int) -> SkillLocked:
     return SkillLocked(
-        costume=limit_count if limit_count >= COSTUME_ID_MIN else None,
-        ascension=None if limit_count >= COSTUME_ID_MIN else limit_count,
+        costume=stage if stage >= COSTUME_ID_MIN else None,
+        ascension=None if stage >= COSTUME_ID_MIN else stage,
     )
 
 
 def _stages(locks: list[SkillLocked]) -> list[int]:
-    """The limitCounts of stage entries, flattened."""
+    """The stage numbers of the given entries, flattened."""
     stages: list[int] = []
     for lock in locks:
         stage = lock.costume if lock.costume is not None else lock.ascension
@@ -428,6 +437,8 @@ def _parse_skills(
     (an Atlas bug), so their position is used as the skill number instead.
 
     svt_id: the servant owning the skills, picking its rows out of skillSvts.
+    Mystic codes pass none, which also leaves their skills without an unlock
+    stage: they have no ascensions.
 
     Skills with an empty functions list are placeholders for not-yet-live
     entries (newly released servants ship them while still locked) and are
@@ -445,7 +456,7 @@ def _parse_skills(
             scripts=raw.get("script", {}),
             functions=raw.get("functions", []),
             locked=_equip_costume_locks(raw.get("skillSvts", []), svt_id=svt_id),
-            unlock_ascension=raw.get("condLimitCount", 0),
+            unlock_ascension=0 if svt_id is None else ascension_stage(raw.get("condLimitCount", 0)),
         )
         skill_list.append(skill)
     return skill_list

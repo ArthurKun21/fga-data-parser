@@ -85,6 +85,7 @@ def make_mystic_code(**overrides: Any) -> dict[str, Any]:
                 "coolDown": [8, 7, 6, 5, 4, 3, 2, 1],
                 "priority": 0,
                 "script": {},
+                "condLimitCount": 0,
                 "functions": live_functions(),
             }
         ],
@@ -245,7 +246,7 @@ def test_np_collects_stage_locks_from_top_level_and_np_svts() -> None:
 
 
 def test_np_collects_stage_locks_without_np_svts() -> None:
-    # Melusine-shaped: dragon ascension figure 3 (limitCounts 3 and 4) OR the
+    # Melusine-shaped: dragon ascension figure 3 (stages 3 and 4) OR the
     # costume stage (13).
     raw_np = {
         "id": 304802,
@@ -439,6 +440,31 @@ def test_servant_without_collection_number_skips_chara_graph() -> None:
         ascension={"1": "command_1.png"}, costume={}
     )
     assert servant.assets.status == ServantAssetGroup(ascension={"1": "status_1.png"}, costume={})
+
+
+def test_sprite_assets_repeat_stage_three_under_stage_four() -> None:
+    # commands and status ship one sprite for three stages, so the stage-4 key
+    # repeats the third sprite and every ascension map answers all four stages.
+    commands = {"ascension": {"1": "command_1.png", "3": "command_3.png"}}
+    raw_servant = make_servant(
+        extraAssets={
+            "faces": {"ascension": {"1": "face_1.png", "4": "face_4.png"}},
+            "commands": commands,
+            # Without a third sprite there is nothing to repeat under stage 4.
+            "status": {"ascension": {"1": "status_1.png"}},
+        }
+    )
+
+    servant = build_servants([raw_servant])[0]
+
+    assert servant.assets.faces.ascension == {"1": "face_1.png", "4": "face_4.png"}
+    assert servant.assets.commands.ascension == {
+        "1": "command_1.png",
+        "3": "command_3.png",
+        "4": "command_3.png",
+    }
+    assert servant.assets.status.ascension == {"1": "status_1.png"}
+    assert commands == {"ascension": {"1": "command_1.png", "3": "command_3.png"}}
 
 
 @pytest.mark.parametrize(
@@ -647,7 +673,7 @@ def test_skill_collects_costume_locks() -> None:
 
 def test_skill_collects_locks_across_cond_groups() -> None:
     # Melusine-shaped: one entry gated to the dragon ascension figure 3 (so
-    # limitCounts 3 and 4) OR the costume stage (13).
+    # stages 3 and 4) OR the costume stage (13).
     raw_skill = {
         "id": 888575,
         "num": 3,
@@ -679,21 +705,30 @@ def test_unknown_ascension_gate_raises() -> None:
         build_servants([make_servant(id=4000100, skills=[raw_skill])])
 
 
-def test_skill_unlock_ascension_comes_from_cond_limit_count() -> None:
-    raw_skills = [
-        stage_gated_skill(92550, 2, 100100, []),
-        {**stage_gated_skill(57550, 3, 100100, []), "condLimitCount": 3},
-    ]
+@pytest.mark.parametrize(("cond_limit_count", "expected"), [(0, 1), (1, 2), (2, 2), (3, 3), (4, 4)])
+def test_skill_unlock_ascension_is_the_stage_of_cond_limit_count(
+    cond_limit_count: int, expected: int
+) -> None:
+    # condLimitCount is a limitCount and the second ascension covers two of
+    # them, so every second skill (1) and Mash's third skill (2) share stage 2.
+    raw_skill = {**stage_gated_skill(133000, 3, 800100, []), "condLimitCount": cond_limit_count}
 
-    servant = build_servants([make_servant(skills=raw_skills)])[0]
+    servant = build_servants([make_servant(id=800100, skills=[raw_skill])])[0]
 
-    assert [skill.unlock_ascension for skill in servant.skills] == [0, 3]
-    assert [skill.displaced for skill in servant.skills] == [[], []]
+    assert servant.skills[0].unlock_ascension == expected
+    assert servant.skills[0].displaced == []
+
+
+def test_unknown_unlock_limit_count_raises() -> None:
+    raw_skill = {**stage_gated_skill(57550, 3, 100100, []), "condLimitCount": 5}
+
+    with pytest.raises(ValueError, match="Unknown limitCount: 5"):
+        build_servants([make_servant(skills=[raw_skill])])
 
 
 def test_ascension_gated_skill_displaces_the_ungated_slot() -> None:
     # U-Olga Marie-shaped: the kit gated to ascension figure 3 replaces the
-    # ungated kit at limitCounts 3 and 4; other slots are untouched.
+    # ungated kit at stages 3 and 4; other slots are untouched.
     raw_skills = [
         stage_gated_skill(2516650, 1, 4000100, []),
         stage_gated_skill(2512650, 1, 4000100, [[costume_condition(3)]]),
@@ -811,6 +846,30 @@ def test_ascension_transform_swaps_in_the_gated_kit() -> None:
     assert dragon_np.locked == before.displaced
 
 
+def test_transform_into_the_first_ascension_step_is_stage_two() -> None:
+    # Ptolemaios-shaped: the back-transform sets limitCount 1, which already
+    # shows the second ascension's art.
+    raw_skill = {
+        **stage_gated_skill(2281675, 3, 205000, []),
+        "functions": [
+            {
+                "funcType": "transformServant",
+                "funcTargetType": "self",
+                "svals": [{"Value": 205000, "SetLimitCount": 1}],
+            }
+        ],
+    }
+
+    (servant,) = build_servants([make_servant(id=205000, skills=[raw_skill])])
+
+    assert servant.skills[0].functions == [
+        ScriptFunction(
+            target=SkillTarget.TRANSFORM,
+            transform=TransformDetail(target=205000, ascension=2),
+        )
+    ]
+
+
 def test_transform_without_set_limit_count_keeps_the_stage() -> None:
     (servant,) = build_servants([make_servant(skills=[transform_skill(505600)])])
 
@@ -870,8 +929,8 @@ def test_builds_mystic_codes() -> None:
     assert mystic_code.id == 200
     assert mystic_code.name == "Chaldea Uniform"
     assert mystic_code.assets == Assets(male="male.png", female="female.png")
-    # Mystic-code skills have no skillSvts or condLimitCount, so they are
-    # never gated, displaced or locked behind an ascension.
+    # Mystic codes have no ascensions, so their skills are never gated,
+    # displaced or locked behind one, whatever their raw condLimitCount says.
     skill = mystic_code.skills[0]
     assert (skill.locked, skill.displaced, skill.unlock_ascension) == ([], [], 0)
 

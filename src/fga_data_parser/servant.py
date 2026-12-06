@@ -21,6 +21,9 @@ class NoblePhantasm:
 
 @dataclass
 class ServantAssetGroup:
+    # Image URLs of one aspect, keyed by stage: ascension by the ascension
+    # stages "1"-"4" (commands and status repeat "3" under "4"), costume by
+    # the costume's figure id (Costume.battle_chara_id).
     ascension: dict[str, str] = field(default_factory=dict)
     costume: dict[str, str] = field(default_factory=dict)
     transform_group: dict[str, str] = field(default_factory=dict)
