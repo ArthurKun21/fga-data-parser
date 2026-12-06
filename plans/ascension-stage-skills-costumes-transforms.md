@@ -1,0 +1,226 @@
+# Ascension-stage skills, costume sets & transforms
+
+- **Branch:** `feat/handle-ascension`
+- **Status:** approved plan, ready for implementation
+- **Scope:** `protos/fga_data_parser/common.proto`, `servant.proto`,
+  `src/fga_data_parser/skill.py`, `servant.py`, `pipeline.py`, `pb.py`, `cli.py`,
+  `.github/workflows/release.yml`, `tests/`, `docs/fga_data_parser.md`
+
+## Problem
+
+FGA needs a servant's skill set per stage, and today `Skill` is flat:
+
+- there is no unlock stage, so a consumer cannot tell that slot 3 stays locked
+  until limitCount 3;
+- `locked` is only a positive gate list, so nothing says that U-Olga Marie's
+  first kit stops at ascension 3, or that Mash's base kit leaves while she wears
+  Ortinax;
+- costume ids in `locked` cannot be resolved to a figure id or a name;
+- `TransformDetail.ascension` defaults to 0, so "no ascension change" is
+  indistinguishable from "change to ascension 0".
+
+## How Chaldea does it (investigation)
+
+Read from the local clone (`/tmp/chaldea`) and `chaldea-data/dist/constData.json`.
+There is no general algorithm. Chaldea uses a hand-authored hide table,
+`svtLimitHides`, covering five servants (800100, 304800, 4000100, 205000, 106000),
+applied on top of raw signals:
+
+- `skills[].condLimitCount` — the ascension a skill unlocks at.
+- `skillSvts[].releaseConditions` with `condType: "equipWithTargetCostume"`,
+  `condNum` = stage gate (`lib/models/gamedata/skill.dart:1189-1202`).
+- `transformServant` function svals: `Value` (target servant), `SetLimitCount`,
+  `UseUserSpecifiedLimitCount` (`lib/app/battle/models/svt_entity.dart:1426-1482`).
+
+The hide table is exactly reproducible from the raw gates with one rule, so the
+parser derives it and needs no authored table.
+
+## Design
+
+1. **`Skill.displaced`** — `repeated SkillLocked displaced = 9;`: the stages
+   where a gated entry of the same slot takes over. `[]` = never displaced.
+2. **`Skill.unlock_ascension`** — `int32 unlock_ascension = 10;`: Atlas
+   `condLimitCount`. It is compared against the servant's real ascension, never
+   against a costume or transformed stage.
+3. **`Skill.locked` expands ascension gates** — gate 3 becomes
+   `[{ascension: 3}, {ascension: 4}]`, so `locked` is a concrete stage list. The
+   mapping is the strict constant `_ASCENSION_GATE_LIMIT_COUNTS = {3: (3, 4)}`;
+   any other ascension gate id raises `ValueError`, the same policy as the
+   strict enums.
+4. **Consumer formula** — `stage` is a limitCount 0-4, the costume id (11+)
+   while a costume is equipped, or `transform.ascension` after an ascension
+   change:
+   ```
+   available = unlock_ascension <= ascension
+            && (locked.empty || stage in locked)
+            && stage not in displaced
+   ```
+5. **Transforms** — `TransformDetail.ascension` becomes `optional int32 = 2;`,
+   set only when the transform changes the ascension (`SetLimitCount` present
+   and `UseUserSpecifiedLimitCount != 1`). Absent = keep the current stage. No
+   new transform field: after a transform the set is resolved on `target`'s own
+   skills and NPs at the resulting stage, which covers both cases.
+   - Form change: `target` is another servant id (Jekyll & Hyde, Aoko).
+   - Ascension change: `target` is the servant's own id. Melusine's 888550
+     transforms into her own id at 3, where 888575 and NP 304802 are gated in.
+6. **NPs mirror it** — `NoblePhantasm.displaced = 8;`. There is no NP unlock:
+   NPs carry no `condLimitCount`.
+7. **Costume table** — new
+   `message Costume { int32 id = 1; int32 battle_chara_id = 2; string short_name = 3; int32 costume_collection_no = 4; }`
+   and `Servant.costumes = 12;`, sorted by id. Only ids 11+ are emitted (the
+   existing costume-stage threshold), so costume stages in `locked`/`displaced`
+   join to a figure id and a name. `costume_collection_no` is 0 for story-only
+   variants (Mash's 18/19), the flag Chaldea uses for "obtainable".
+
+## Raw-data facts this rests on (verified with jq on the cached `nice_servant.json`)
+
+- Ascension is `limitCount` 0-4: 0 = before any ascension, 1-4 = after each of
+  the four ascension steps (every servant has five `limits`; `ascensionMaterials`
+  is keyed "0"-"3"). This is the numbering `SkillLocked.ascension` and
+  `TransformDetail.ascension` already use.
+- Unlock (`condLimitCount`): slot 1 → 0, slot 2 → 1, slot 3 → 3. Exceptions: 31
+  old-servant slot-3 skills at 4 (quest-gated), Siegfried's two slot-3 skills
+  at 0, and Mash's seven skills at 2.
+- **Displacement rule:** in a slot, at a stage where a gated entry applies, the
+  gated entries replace the ungated ones. It reproduces Chaldea's table for all
+  four servants:
+  - U-Olga Marie 4000100 — priority-1 kit ungated, priority-2 kit gated to 3:
+    sets `[0,1,2]` vs `[3,4]`.
+  - Ptolemaios 205000 — skill 2281650 / NP 205001 vs skill 2281675 / NP 205002.
+  - Melusine 304800 — skill 888550 / NP 304801 vs skill 888575 / NP 304802
+    (gated to 3 and costume 13).
+  - Mash 800100 — costume-gated kits (12/13/18 Ortinax, 17/19/20 Paladin)
+    replace the base kit.
+- `priority` is **not** the signal: Elisabeth 306200's gated NPs (306202,
+  306204) have a lower priority than the ungated 306201.
+- Ascension gate id 3 covers limitCounts 3 **and** 4. Gate ids are the game's
+  costume ids (the ascension forms are 0/1/3 in the `costume` map of
+  `basic_servant.json`); only 3 is observed.
+- Transform svals: `SetLimitCount` is present only for Ptolemaios (3 and 1) and
+  Melusine (3). Francesca's pair carries `SetLimitCount: 0` together with
+  `UseUserSpecifiedLimitCount: 1`, which means "keep the ascension". The NP
+  transforms and the Flora pair have no `SetLimitCount` at all.
+- `ascensionAdd` carries no skills (29 keys: traits, names, stats, class-passive
+  overrides). It stays unread.
+- Costume table: `basic_servant.json` → `costume`, keyed by battleCharaId, with
+  values `{id, costumeCollectionNo, battleCharaId, shortName}`. Ordinary
+  servants list only real costumes; ascension-form rows (id 0/1/3, empty
+  `shortName`) appear only for servants with several battle figures.
+
+## Implementation
+
+1. **Plan file** → `plans/ascension-stage-skills-costumes-transforms.md` (this
+   document).
+2. **Protos** — common.proto: `Skill.displaced`, `Skill.unlock_ascension`,
+   `TransformDetail.ascension` → `optional`, comment updates on `SkillLocked`.
+   servant.proto: `NoblePhantasm.displaced`, `Costume`, `Servant.costumes`.
+   Regenerate bindings (`uv run python scripts/generate_proto.py`).
+3. **`skill.py`** — `Skill` gains `displaced: list[SkillLocked]` and
+   `unlock_ascension: int = 0`; `Skill.create` gets the matching keyword params.
+   `TransformDetail.ascension: int | None = None`; `Skill._transform_function`
+   applies the rule of design decision 5.
+4. **`servant.py`** — `NoblePhantasm.displaced`; new `Costume` dataclass;
+   `Servant.costumes`.
+5. **`pipeline.py`**
+   - `_equip_costume_locks` reads only `skillSvts`/`npSvts` rows whose `svtId`
+     is the servant's own (the NP top-level `releaseConditions` stay included)
+     and expands ascension gates through the strict mapping. The svtId filter
+     changes no JP output.
+   - New `_apply_displacements(entries)`: groups by `num` (shared by skills and
+     NPs); an entry is displaced at the stages other entries of its slot are
+     gated to, minus its own.
+   - New `_build_costumes(basic_servant)`.
+   - `_parse_skills` takes `svt_id` and sets `unlock_ascension`; `_build_nps`
+     takes `svt_id`; `build_servants` gains the keyword `raw_basic_servants=None`
+     and runs the displacement pass. Mystic codes keep `[]` / `0`.
+6. **`pb.py`** — `_skill_message`, `_noble_phantasm_message`,
+   `_script_function_message` (set `transform.ascension` only when not `None`),
+   `_servant_message`, new `_costume_message`.
+7. **`cli.py`** — `BASIC_SERVANT_URL`; `_parse_region` downloads
+   `basic_servant` through `_region_file` and passes it to `build_servants`.
+8. **`release.yml`** — add `basic_servant*.json` to `DATA_FILES`.
+9. **Tests**
+   - `test_pipeline.py`: update the lock tests for the `[3]` → `[3, 4]`
+     expansion and the svtId filter (give the decoy row a real gate and assert it
+     is ignored). New cases: unlock values 0/1/3; U-Olga-shaped displacement;
+     Elisabeth-shaped NPs (a gated entry with a lower priority still displaces);
+     Mash-shaped costume sets; an unknown ascension gate raises; transform
+     `ascension` = 3 when set, `None` when absent and `None` when
+     `UseUserSpecifiedLimitCount` is 1; costumes filtered to ids 11+ and sorted.
+   - `test_skill.py`, `test_pb.py`: `create` passthrough; round trips for
+     `displaced`, `unlock_ascension`, `costumes`, `HasField("transform.ascension")`.
+   - `test_cli.py`: a `basic_servant` fixture in `_raw_data()`; assert
+     `basic_servant.na.json` exists and `costumes` reaches the output.
+10. **Docs** (`docs/fga_data_parser.md`) — new "Ascension stages, skill
+    availability and transforms" section (limitCount mapping, unlock values,
+    displacement, the consumer formula, affected servants, transform semantics,
+    Chaldea's hide table as background); new "Costumes" section; update the
+    gated-skills section; fix the wrong `priority` parenthetical; add
+    schema-decision bullets.
+
+`fgo_translate` needs no change: it reads `skills`/`nps`/`append_passives` by
+name, `collect_used_texts` tolerates new string leaves, and
+`collect_translatable_texts` walks named fields only. Its tests confirm it.
+
+## Behavior changes to existing output
+
+- `locked` for 9 ascension-gated entries expands from `[3]` to `[3, 4]`:
+  U-Olga Marie's 3 skills, Ptolemaios' 1 skill + 1 NP, Melusine's 1 skill + 1 NP,
+  Elisabeth's 2 NPs.
+- `transform.ascension` is `None` for 4 of the 7 skill transforms that carry a
+  `TransformDetail` (previously `0`); the 3 NP transforms only get the
+  `targets` marker, as before.
+- One new per-region download: `basic_servant.json`.
+
+## Verify
+
+1. `uv run python scripts/generate_proto.py`
+2. `uv run pytest`
+3. `uv run ruff format .` + `uv run ruff check .`
+4. Smoke run `uv run fga-data-parser --regions JP` (JP served from cache), then
+   jq spot-checks on `servant_data.json`:
+   - 4000100 — 2516650/2517450/2518650 → `displaced [asc 3, asc 4]` with
+     `unlock_ascension` 0/1/3; 2512650/2513450/2514650 →
+     `locked [asc 3, asc 4]`.
+   - 205000 — 2281650 `displaced [3,4]` with transform ascension 3; 2281675
+     `locked [3,4]` with transform ascension 1; NPs 205001 displaced / 205002
+     locked.
+   - 304800 — 888550 `displaced [3,4,costume 13]` with transform ascension 3;
+     888575 `locked [3,4,costume 13]`; NPs 304801 / 304802 likewise; `costumes`
+     = ids 11, 12, 13 → battleCharaIds 304830/304840/304850.
+   - 306200 — NP 306201 `displaced [3,4]`; 306202/306204 `locked [3,4]`.
+   - 800100 — base 1000/2000/133000 →
+     `displaced [costume 12,13,17,18,19,20]`; 459550 `locked [12,13]`; 2476450
+     `locked [17,19,20]`; 9 costumes emitted, none with id < 11.
+   - 100100 — `unlock_ascension` 0/1/3 for the three base skills, all
+     `displaced []`; `costumes` = id 11 → 100130.
+   - Every other skill/NP has `displaced []`.
+5. `uv run fgo-translate` once, to confirm it still builds with the new keys.
+
+## Notes
+
+- **Verification result:** every spot-check above matched, and
+  `displaced` is non-empty only for the five expected servants. Diffed against
+  the previous output, `locked` is identical once the new ascension-4 entries
+  are dropped, which confirms the svtId filter changes nothing on JP data.
+- **Deviations during implementation:**
+  - Only 7 skill transforms carry a `TransformDetail`; the 3 NP transforms are
+    marked through `targets` only. The plan first said "7 of 10 transform
+    functions", corrected above.
+  - Siegfried's slot-3 skills (100800, 103550/103552) unlock at 0, a third
+    exception next to the 31 launch-era skills and Mash.
+  - `Skill.create` only takes `unlock_ascension`: `displaced` depends on the
+    sibling skills, so the pipeline's `_apply_displacements` fills it in.
+  - The thresholds are the named constants `COSTUME_ID_MIN` and
+    `_ASCENSION_GATE_LIMIT_COUNTS`.
+- The gate-id-3 → `{3, 4}` mapping is inferred from Chaldea's authored table plus
+  the game's costume ids; Atlas does not document it. Unknown ids fail loudly
+  instead of guessing.
+- Mash's story costume 18 gates only 744450 (not its base 459550), so the output
+  shows a single slot-1 skill there, where Chaldea's table shows both. The parser
+  follows the raw gates.
+- Per AGENTS.md: never commit, never stage — the user reviews and commits.
+- Generated `*_pb2.py` / `*_pb2.pyi` stay gitignored; regenerate after any
+  `.proto` change.
+- Out of scope (possible follow-ups): costume-name translations in
+  `fgo-translate`, class passives, quest-gated upgrade chains.
