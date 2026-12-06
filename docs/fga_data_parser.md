@@ -5,6 +5,10 @@ API into data files (JSON for humans, protobuf for applications) that FGA
 tooling consumes. This document records the data-format knowledge and design
 decisions discovered while building it, plus ideas for future work.
 
+For ascension, costumes and transforms, the evidence behind the sections below —
+Atlas fields and URL patterns, Chaldea source references, the data snapshots and
+the full list of edge cases — is kept in [servant_ascension.md](./servant_ascension.md).
+
 ## Data flow
 
 ```
@@ -60,9 +64,10 @@ Atlas already keys `charaGraph` and `faces` by the four ascensions, but
 third and fourth ascension share a sprite. The parser copies `"3"` under `"4"`,
 so every `ascension` map answers all four stage keys. Costume maps stay keyed
 by figure id and `costumes` is the bridge from a costume stage to its figure
-(user decision). Of the 614 costume asset keys in JP output only 8 do not
+(user decision). Of the 614 costume asset keys in JP output only 6 do not
 resolve through it: the hidden forms 505700 and 600710 have no
-`basic_servant` entry.
+`basic_servant` entry. URL patterns and the other asset groups Atlas offers are
+in [servant_ascension.md](./servant_ascension.md).
 
 The lookup for a stage is therefore:
 
@@ -78,9 +83,9 @@ e.g. Prelati, Jekyll & Hyde, Flora, Aozaki Aoko at build time) get an empty
 Only `basic_servant.json` lists a servant's costumes: `costume` is keyed by
 figure id and holds `{id, costumeCollectionNo, battleCharaId, shortName}`. `id`
 is the costume stage that skill/NP gates use, `battleCharaId` the key of the
-costume asset maps and of `costumeMaterials`. The map also lists the ascension
-figures (ids 0, 1, 3, empty `shortName`) for servants with several battle
-sprites; they are stages, not costumes, and are skipped. `costumeCollectionNo`
+costume asset maps and of `costumeMaterials`. The map also lists a servant's
+ascension forms (rows with an id below 11 and an empty `shortName`, usually
+0, 1 and 3 — the sets vary per servant); they are skipped. `costumeCollectionNo`
 is the release number over all costumes and 0 for story-only variants a player
 can never equip (Mash's 18 and 19) — Chaldea's own "obtainable" test.
 
@@ -175,11 +180,12 @@ sharing the entry. The parser unions the stages of all such conditions into
 for ascension stages, sorted — so ungated base kits and gated variants that
 share a `num` stay distinguishable by id + gate list.
 
-`condNum` is the servant's figure id (a key value of the `costume` map in
-`basic_servant.json`), not a stage: 11+ is a costume, and the ascension
-figures are 0, 1 and 3. Figure 3 is shown at stages 3 and 4, so an
-ascension gate of 3 is expanded to both. 3 is the only verified figure; any
-other ascension figure raises, like the strict enums.
+`condNum` is the `id` of one of the servant's rows in the `costume` map of
+`basic_servant.json`, not a stage: 11+ is a costume, below that an ascension
+form (usually 0, 1 or 3; the sets vary per servant). Chaldea calls it the
+"display limitCount". Form 3 is shown at stages 3 and 4, so an ascension gate
+of 3 is expanded to both. 3 is the only verified form; any other ascension form
+raises, like the strict enums.
 
 Semantics: conditions are OR'd across `skillSvts`/`npSvts` entries; within one entry's
 list, same-`condGroup` conditions are AND'd — observed only as costume + `questClear`
@@ -270,8 +276,11 @@ This is what Chaldea hard-codes. `svtLimitHides` in
 Melusine, U-Olga Marie, Ptolemaîos and servant 106000
 (`{"limits": [...], "tds": [...], "activeSkills": {"<num>": [ids]}}`), applied
 in `BattleUtils.getShownSkills`/`getShownTds` and
-`BattleServantData.transformAlly`. The raw gates reproduce it, so the parser
-derives the result and keeps no table.
+`BattleServantData.transformAlly`. The raw gates reproduce it and are more
+current: the table predates Mash's costume 20 and has no row for Elisabeth. So
+the parser derives the result and keeps no table. The table, where it is stale
+and the Chaldea source references are in
+[servant_ascension.md](./servant_ascension.md).
 
 ### Not-yet-live entries (empty `functions`)
 
@@ -400,14 +409,19 @@ for the same reason.
 ## Future ideas
 
 - **Ascension overwrite names**: `ascensionAdd.overWriteServantName` and
-  battle names are not captured; FGA battle scripts may want them.
+  battle names are not captured; FGA battle scripts may want them. Per-stage
+  servant names differ on 28 servants, NP names on 23 and skill names on 3.
+- **Alternate ascension art**: `extraAssets.charaGraphChange`, `facesChange` and
+  `narrowFigureChange`, with `ascensionAdd.faceChange`, exist on Odysseus 403800
+  only and are not captured. Other ascension-related Atlas data the parser does
+  not read is listed in [servant_ascension.md](./servant_ascension.md).
 - **Costume names in the translation table**: chaldea-data ships
   `mappings/costume_names.json`, but fgo-translate does not read it, so
   `costumes[].short_name` stays as the export's text.
 - **Skill cooldown edge**: `max(cooldown, default=0)` currently guards empty
   lists; if FGA cares about per-level cooldowns, the raw list could be kept.
-- **`transformGroup`** currently only appears in `faces`; the field is on all
-  four asset groups and will capture it elsewhere automatically if Atlas adds
-  it.
+- **`transformGroup`** currently only appears under `faces` and `narrowFigure`
+  (the Prelati pair); the field is on all four asset groups and will capture it
+  elsewhere automatically if Atlas adds it.
 - **Command codes / other entity types** ( Atlas also exports
   `nice_command_code.json`) would follow the same pattern if needed.
