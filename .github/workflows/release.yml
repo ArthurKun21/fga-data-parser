@@ -24,6 +24,7 @@ jobs:
         nice_mystic_code*.json
         nice_equip*.json
         nice_servant*.json
+        basic_servant*.json
     steps:
       - uses: actions/checkout@v7.0.1
 
