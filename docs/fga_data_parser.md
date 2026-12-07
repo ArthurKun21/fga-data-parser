@@ -17,6 +17,10 @@ Atlas Academy API (export/{region}/nice_servant|basic_servant|nice_mystic_code|n
   -> read_data (orjson)
   -> pipeline.build_* (raw dicts -> dataclass models)
   -> write_data (JSON, orjson OPT_INDENT_2) + write_bytes (protobuf, deterministic)
+
+fgo-game-data checkout (JP branch master/mstSvtCostume.json)
+  -> game_data.load_costume_bases (costume id -> support base limit count)
+  -> pipeline.build_servants (costume ascension)
 ```
 
 The CLI fetches every region by default (`--regions`, default
@@ -24,7 +28,9 @@ JP/CN/TW/KR/NA) and caches the raw Atlas exports next to the outputs
 (`--output-dir`, default cwd), reusing them unless `--force` is passed. JP
 keeps the primary unsuffixed file names and the `.pb` outputs; other regions
 write `.{region}`-suffixed JSON only, which feed the translation join in
-fgo-translate (see docs/fgo_translate.md). Both entry points are console
+fgo-translate (see docs/fgo_translate.md). The game-data checkout is read from
+`--game-data` (default `./fgo-game-data`) and its JP values are applied to
+every region, because costume ids are global. Both entry points are console
 scripts: `fga-data-parser` and `fgo-translate`.
 
 ## Atlas data-format knowledge (hard-won, do not re-derive)
@@ -74,6 +80,10 @@ The lookup for a stage is therefore:
 - stage 1–4 → `assets.<group>.ascension[str(stage)]`
 - costume id → `costumes[id].battle_chara_id` → `assets.<group>.costume[str(figure)]`
 
+`costumes[id].ascension` says which stage the costume's appearance is tied to
+(many costumes have none), so a consumer can map a costume back to its ascension
+without reimplementing the game's support base rule.
+
 **Special case:** servants with `collection_no == 0` (not yet obtainable —
 e.g. Prelati, Jekyll & Hyde, Flora, Aozaki Aoko at build time) get an empty
 `chara_graph`; all other groups are kept.
@@ -88,6 +98,19 @@ ascension forms (rows with an id below 11 and an empty `shortName`, usually
 0, 1 and 3 — the sets vary per servant); they are skipped. `costumeCollectionNo`
 is the release number over all costumes and 0 for story-only variants a player
 can never equip (Mash's 18 and 19) — Chaldea's own "obtainable" test.
+
+`Costume.ascension` is the ascension stage (1–4) the costume's appearance is
+tied to; it is unset when the costume works at any ascension. It does not come
+from any Atlas export: the parser reads the JP game master data
+(`fgo-game-data/master/mstSvtCostume.json`,
+`script.supportBaseLimitCount`) because Atlas' nice/basic exports drop the
+`script` object. The field is JP-only in the game data (CN/TW/KR/NA have no
+values yet), so the JP map is applied to every region by costume id. Values are
+stages 1–4 directly (no `limitCount` conversion) and one value points at
+another costume id (Mash's 20 → 17 → 3), which the parser resolves. Most
+costumes are plain outfits (87 of 153 in JP) and leave the field unset;
+Melusine 304800 is the clearest case: costumes 11/12/13 are her first, second
+and third ascension looks.
 
 `Servant.costumes` is sorted by id: Mash 800100 has nine (11–15, 17–20),
 Melusine 304800 three (11–13), Artoria 100100 one (11 → 100130).
@@ -247,6 +270,11 @@ So a skill is part of the skill set at a stage when
 stage not in displaced`. NPs carry the same `locked`/`displaced` pair and no
 unlock (NPs have no `condLimitCount`).
 
+A costume stage maps to an ascension through `costumes[id].ascension` when it is
+set — the stage the game shows that costume at (e.g. Melusine's 赤熱偏位 is
+stage 3). It is descriptive: `unlock_ascension` is still compared with the
+servant's real ascension, and the gates still decide the kit.
+
 Displacement is decided by gating, not by `priority`: Elisabeth's gated NPs
 (306202, 306204) have a lower priority than the 306201 they replace. `priority`
 only orders the variants of a slot (1 = base, 2+ = quest and/or stage gated).
@@ -381,6 +409,10 @@ for the same reason.
 - **`Costume` is a Servant-level list (`costumes`)**: many skills share one
   costume stage, and the id ↔ battleCharaId map only exists in
   `basic_servant.json`, which the CLI therefore downloads (user decision).
+  `Costume.ascension` (optional, 1–4) carries the stage the costume's
+  appearance is tied to, read from the JP game master data; unset means the
+  costume works at any ascension. It is descriptive data: the `locked`/
+  `displaced` gates still decide which skills and NPs exist.
 - **NPs carry Atlas' resolved `detail`** (level-dependent values already
   filled in; the raw `unmodifiedDetail` keeps the `[{0}]` placeholders and is
   not emitted), mirroring the skill field.
@@ -404,7 +436,13 @@ for the same reason.
 - Enums are strict: an unknown Atlas value raises instead of passing through.
   When that happens, add the member (and a test), do not loosen the parsing.
   The ascension figure of a stage gate is strict the same way: 3 is the only
-  verified one. So is a raw limitCount outside 0–4 (`ascension_stage`).
+  verified one. So is a raw limitCount outside 0–4 (`ascension_stage`), a
+  costume ascension base outside 1–4, one that points at an unknown costume,
+  and a costume chain that loops.
+- The game-data checkout is required: a missing
+  `fgo-game-data/master/mstSvtCostume.json` raises with the clone command
+  instead of silently emitting a fieldless output. A costume the JP master does
+  not know about (a region ahead of JP) leaves `ascension` unset.
 
 ## Future ideas
 

@@ -20,6 +20,7 @@ source or produced by one of the listed queries.
 | Atlas `nice_servant.na.json` | cached 2026-11-15 | cross-check only |
 | [chaldea](https://github.com/chaldea-center/chaldea) | `a05e5b04534b02ca57f7c117a90f82981ffac424` (2026-12-03) | every `path:line` below refers to this commit |
 | [chaldea-data](https://github.com/chaldea-center/chaldea-data) | `dc4281fba6382dfe68ffa1367a1d48a691cbef4b` (2026-12-06) | game data timestamp 1796569579 (2026-12-06 15:06 UTC) |
+| [fgo-game-data](https://git.atlasacademy.io/atlasacademy/fgo-game-data) (JP) | `b1f02ade2f00893c9e9aa0583061b0e107b91819` (2026-12-07) | `master/mstSvtCostume.json` for the costume ascension bases |
 
 The chaldea clone used for the investigation lived in `/tmp`, so cite it by
 commit:
@@ -42,8 +43,9 @@ commit:
 - **Code:** `ASCENSION_STAGE_BY_LIMIT_COUNT` and `ascension_stage()` in
   `src/fga_data_parser/skill.py`; `COSTUME_ID_MIN`, `_ASCENSION_GATE_STAGES`,
   `_parse_skills`, `_equip_costume_locks`, `_gate_stages`, `_apply_displacements`,
-  `_build_costumes` and `_build_servant_assets` in
-  `src/fga_data_parser/pipeline.py`.
+  `_build_costumes`, `_resolve_costume_ascension` and `_build_servant_assets` in
+  `src/fga_data_parser/pipeline.py`; `load_costume_bases` in
+  `src/fga_data_parser/game_data.py`.
 
 ## Atlas references
 
@@ -100,6 +102,19 @@ JavaScript and cannot be fetched statically.
 | `costumeCollectionNo` | release number; 0 = story-only | Mash's 18 and 19 | `Costume.costume_collection_no` |
 
 The file has no entry for the four hidden forms, so they get no `costumes`.
+There is no ascension binding here.
+
+### Fields of `mstSvtCostume.json` (game data)
+
+| Field | Holds | Read by |
+|---|---|---|
+| `svtId` | owning servant id | key of the costume map |
+| `id` | costume id 11+ | `Costume.id` |
+| `script.supportBaseLimitCount` | stage 1–4, or another costume id | `Costume.ascension` via `_resolve_costume_ascension` |
+| `shortName`, `costumeCollectionNo`, `groupIndex`, `releaseInfo`, ... | names, release data, kit group | nothing (names come from `basic_servant`) |
+
+The file exists for every region, but only the JP branch has
+`supportBaseLimitCount` values.
 
 ## Chaldea references
 
@@ -226,7 +241,7 @@ reads `svals[0]`.
 
 ### Costumes
 
-The JP output has 152 costume rows on 118 servants, ids 11–20. Two are
+The JP output has 153 costume rows on 119 servants, ids 11–20. Two are
 story-only (`costumeCollectionNo` 0): Mash's 18 and 19.
 
 Ascension-form rows (row `id` below 11) and `spriteModel` keys per playable
@@ -247,6 +262,35 @@ servant:
 
 The parser skips these rows; they matter only as the meaning of a gate's
 `condNum`.
+
+### Costume ascension bases
+
+`Costume.ascension` (the stage 1–4 a costume's appearance is tied to) is not in
+any Atlas export. It is `mstSvtCostume.script.supportBaseLimitCount` in the JP
+game master data, which the parser reads from a `fgo-game-data` checkout.
+
+| Servant | Costume | Value | Cross-check |
+|---|---|---|---|
+| 304800 Melusine | 11 （第一再臨） | 1 | wiki: 「第一・第二段階扱い」 |
+| | 12 （第二再臨） | 2 | |
+| | 13 赤熱偏位 | 3 | wiki: 「第三段階扱い」 |
+| 100100 Artoria | 11 風王結界 | 2 | wiki: 第二再臨の鎧姿 |
+| 4000100 U-Olga Marie | 11 地球大統領 | 2 | wiki: 「第2段階と同じ扱い」 |
+| 800100 Mash | 12, 13, 17 | 3 | |
+| | 20 常夏の水着Ver.03 | 17 | costume-id chain → 17 is 3 |
+
+- Values are stages 1–4 directly, not limitCounts: Melusine's first-ascension
+  costume is 1 (not 0) and U-Olga's stage-2 costume is 2.
+- 66 of the 153 JP costumes have a value (25×`1`, 32×`2`, 8×`3`, one costume
+  id); the other 87 are not tied to an ascension.
+- One value points at another costume id: Mash's 20 → 17 → 3. The parser
+  resolves the chain, and an unknown target or a cycle raises.
+- **Non-JP master data is empty** (NA 0/122, CN 0/139, TW 0/123, KR 0/122), so
+  the JP map is applied to every region by costume id. Costume ids are global.
+- Kit gates and this field differ: only 7 costume stages appear in an
+  `equipWithTargetCostume` gate (Mash 12/13/17/18/19/20, Melusine 13), and 5 of
+  them carry a base value. Mash 18/19 are gated but have no base; Melusine
+  11/12 have a base but no gate.
 
 ### Assets
 
@@ -336,7 +380,14 @@ Each item says what happens in the data and how the parser treats it.
     for 106000.
 19. **Other regions lag behind.** The cached NA export has the same shapes
     (422 servants, unlock values 0–4) but only 205000, 304800 and 800100 carry
-    gates, with `condNum` 3, 12 and 13.
+    gates, with `condNum` 3, 12 and 13. Their game-data `mstSvtCostume` has no
+    `supportBaseLimitCount` values at all, so the JP bases are carried over by
+    costume id.
+20. **Costume ascension bases are not gate data.** 66 of 153 JP costumes have a
+    base stage and 87 do not; only 7 costume stages appear in kit gates. Mash's
+    story costumes 18/19 are gated but unbounded, and Melusine's 11/12 are
+    bounded but ungated. One base points at another costume (Mash 20 → 17 → 3);
+    the parser resolves the chain and raises on unknown targets and cycles.
 
 ## Chaldea's hide table
 
@@ -390,10 +441,11 @@ locked there: unlock (`condLimitCount`) is not part of the table.
 ## Re-checking
 
 Run from the parser's output directory, which caches the exports. `N` is
-`nice_servant.json`, `B` is `basic_servant.json`, `S` is `servant_data.json`.
+`nice_servant.json`, `B` is `basic_servant.json`, `S` is `servant_data.json`,
+`G` is `fgo-game-data/master/mstSvtCostume.json`.
 
 ```sh
-N=nice_servant.json; B=basic_servant.json; S=servant_data.json
+N=nice_servant.json; B=basic_servant.json; S=servant_data.json; G=fgo-game-data/master/mstSvtCostume.json
 ```
 
 Asset key shapes per playable servant (`nice_servant.json`):
@@ -463,4 +515,15 @@ Chaldea's hide table:
 
 ```sh
 jq -c '.svtLimitHides' chaldea-data/dist/constData.json
+```
+
+Costume ascension bases in the JP game data (values 1, 2, 3 and one costume id)
+and in the parser output (66 of 153 rows, all 1–3 after resolution):
+
+```sh
+jq -c '[.[] | select(.script.supportBaseLimitCount != null) | .script.supportBaseLimitCount]
+  | group_by(.) | map({value: .[0], costumes: length})' $G
+jq -c '[.[] | .costumes[] | select(.ascension != null) | .ascension]
+  | group_by(.) | map({stage: .[0], costumes: length})' $S
+jq -c '[.[] | . as $s | .costumes[] | select(.id == 20) | {svt: $s.id, ascension}]' $S
 ```
