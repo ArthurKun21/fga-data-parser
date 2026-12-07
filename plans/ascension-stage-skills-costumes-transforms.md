@@ -354,3 +354,154 @@ since 0 is never a real stage.
   - The costume key count is 614 in the JP output (608 was the raw-export
     figure), 6 of them untabled (8 in the raw export, four groups each; the
     hidden forms' `chara_graph` is emptied).
+
+---
+
+# Follow-up: costume base ascension
+
+- **Status:** implemented and verified
+- **Scope:** `protos/fga_data_parser/servant.proto`, `src/fga_data_parser/servant.py`,
+  `skill.py`, `game_data.py` (new), `pipeline.py`, `cli.py`, `pb.py`, `tests/`,
+  `docs/`, `AGENTS.md`, `.gitignore`, `pyproject.toml`,
+  `.github/workflows/release.yml`
+
+## Problem
+
+`Costume` records the costume id and figure id but not the ascension the
+costume belongs to. Some costumes are tied to one ascension (Melusine 304800
+costumes 11/12/13 are her first/second/third ascension looks; Artoria's
+風王結界 is her second-ascension armour), while others work at any ascension.
+The app needs that stage to map a support servant's costume to the right
+ascension.
+
+The user asked whether this could come from `nice_servant` instead of
+`basic_servant`. It cannot:
+
+- `nice_servant` has no costume ids, only figure ids
+  (`extraAssets.*.costume`, `costumeMaterials` — and the latter is incomplete:
+  Mash has 3 keys for 9 costumes because story costumes have no materials).
+- `basic_servant` has the costume table (`id`, `battleCharaId`,
+  `costumeCollectionNo`, `shortName`) but no ascension binding either.
+- The binding is `mstSvtCostume.script.supportBaseLimitCount` in the game
+  master data. It is JP-only today and is not part of any Atlas export.
+  Chaldea does not model it (`NiceCostume` has no `script`; its hide table is
+  kit-only).
+
+## Evidence (JP)
+
+`mstSvtCostume.script.supportBaseLimitCount`: 66 of 153 costumes have a value
+(25×1, 32×2, 8×3, 1×a costume id); the other 87 are not tied to an ascension.
+Values are stages 1–4 (no `limitCount` conversion), and one value points at
+another costume id (`Mash 20 → 17 → 3`).
+
+| Servant | Costume | Value | Cross-check |
+|---|---|---|---|
+| 304800 Melusine | 11 （第一再臨） | 1 | wiki: 第一・第二段階扱い |
+| | 12 （第二再臨） | 2 | |
+| | 13 赤熱偏位 | 3 | wiki: 第三段階扱い |
+| 100100 Artoria | 11 風王結界 | 2 | wiki: 第二再臨の鎧姿 |
+| 4000100 U-Olga | 11 地球大統領 | 2 | wiki: 第2段階と同じ扱い |
+| 800100 Mash | 12 / 13 / 17 | 3 | |
+| | 20 常夏の水着Ver.03 | 17 | costume id chain |
+
+Non-JP master data has zero values (NA 0/122, CN 0/139, TW 0/123, KR 0/122),
+so the JP values are applied to every region by costume id.
+
+Kit gates are a separate concept: only 7 costume stages appear in any
+`equipWithTargetCostume` gate (Mash 12/13/17/18/19/20, Melusine 13), and 5 of
+those happen to carry a base value. Deriving the field from the gates would
+miss Melusine 11/12, Artoria's and U-Olga's costumes.
+
+## Design
+
+1. **Source** — read `fgo-game-data/master/mstSvtCostume.json` from a JP
+   checkout of `atlasacademy/fgo-game-data`. The new `--game-data` CLI option
+   defaults to `./fgo-game-data`, mirroring `fgo-translate`'s `--chaldea-data`.
+   A missing checkout raises with the clone command; there is no silent empty
+   output.
+2. **Field** — `Costume.ascension` is `optional int32` 1–4: the stage the
+   costume's appearance is tied to. Unset = not tied to an ascension.
+3. **Resolution** — a value 1–4 is the stage; a value 11+ follows the same
+   servant's costume map (chain, cycle check) and is resolved to its stage;
+   unknown targets and out-of-range values raise, like the strict gate enums.
+4. **Regions** — the JP map is applied to every region's output by costume id;
+   the costume id space is global and non-JP outputs only feed translations.
+5. **No kit changes** — `locked`/`displaced` stay about skills/NPs;
+   `unlock_ascension` is still compared with the servant's real ascension.
+
+## Implementation
+
+1. **`protos/fga_data_parser/servant.proto`** — `Costume.ascension = 5`
+   (`optional int32`) with the source, stage space and chain comment.
+   Regenerate bindings.
+2. **`src/fga_data_parser/servant.py`** — `Costume.ascension: int | None = None`.
+3. **`src/fga_data_parser/game_data.py`** (new) —
+   `load_costume_bases(game_data_dir) -> dict[int, dict[int, int | None]]`,
+   reading `master/mstSvtCostume.json` (all costume ids ≥ 11), with a clear
+   `FileNotFoundError` message and value validation.
+4. **`pipeline.py`** — `build_servants(..., costume_bases=None)`; `_build_costumes`
+   resolves the chain with `_resolve_costume_ascension`.
+5. **`cli.py`** — `--game-data` (default `./fgo-game-data`); load the map once
+   in `main`, log the servant count, pass it to every region.
+6. **`pb.py`** — `_costume_message` sets `ascension` only when not `None`.
+7. **`release.yml`** — clone step next to chaldea-data:
+   `git clone --depth 1 --branch JP --filter=blob:none --sparse …` +
+   `git sparse-checkout set --no-cone /master/mstSvtCostume.json`.
+8. **`.gitignore` / `AGENTS.md`** — ignore `fgo-game-data/**`; document the
+   clone command, the layout entry and the never-commit rule.
+9. **Tests** — new `tests/test_game_data.py` (mapping, missing file, ids < 11);
+   `test_pipeline.py` (direct value, unset, chain `13 → 17 → 3`, unknown target,
+   cycle, out-of-range, no map); `test_pb.py` (`HasField("ascension")`);
+   `test_cli.py` (game-data fixture + `--game-data`, value reaches JP and NA).
+10. **Docs** — `docs/fga_data_parser.md` (data flow, Costumes, schema decisions,
+    robustness); `docs/servant_ascension.md` (new "Costume base ascension"
+    section with the evidence table and re-check query); `AGENTS.md`.
+
+## Behavior changes to existing output
+
+- JP: 66 of 153 `costumes[]` entries gain `ascension` (1–3 after resolution);
+  the rest have no key.
+- CN/TW/KR/NA JSON: the same values are applied by costume id.
+- Nothing else changes: `assets`, `locked`, `displaced`, `unlock_ascension`,
+  `transform.ascension`, mystic codes and craft essences are untouched.
+
+## Verify
+
+1. Clone the game data (`git clone --depth 1 --branch JP --filter=blob:none
+   --sparse …` + sparse-checkout of `master/mstSvtCostume.json`).
+2. `uv run python scripts/generate_proto.py`
+3. `uv run pytest`
+4. `uv run ruff format .` + `uv run ruff check .`
+5. JP smoke run; jq checks:
+   - 66/153 costumes have `ascension`, values only 1–3;
+   - 304800 costumes 11/12/13 → 1/2/3; 800100 costume 20 → 3;
+     100100 costume 11 → 2; 4000100 costume 11 → 2;
+   - NA output carries the same values;
+   - diff against the baseline shows only the new key.
+
+## Out of scope
+
+- Replacing `basic_servant` with the game-data checkout. `mstSvtLimitAdd.json`
+  has the costume → figure mapping, so it would work, but non-JP costume names
+  would become JP and the region-localized table would be lost.
+- Costume kit groups (`groupIndex` / `supportLimitCountGroupIndex`), costume
+  names in the translation table, and costume unlock conditions.
+
+## Notes
+
+- **Verification result:** 189 tests, ruff format/check and all-region smoke runs
+  pass. `Costume.ascension` is set on 66 of 153 JP costumes (25 at 1, 32 at 2,
+  9 at 3 after the Mash chain), 52 CN, 46 TW/KR and 44 NA costumes; stripping
+  the new key from the output reproduces the previous `servant_data.json`
+  exactly. Melusine 11/12/13 → 1/2/3, Mash 20 → 3, Artoria 11 → 2, U-Olga
+  11 → 2; the pb round-trips set/unset with `HasField("ascension")`.
+- **Corrections while implementing:**
+  - `COSTUME_ID_MIN` moved from `pipeline.py` to `servant.py` so `game_data.py`
+    can share it; `ASCENSION_STAGE_MIN/MAX` live next to the limitCount map in
+    `skill.py`.
+  - The JP game-data file lists 122 servants (a few have no released costumes),
+    not the 119 with costumes in `basic_servant`; the CLI logs the file's
+    servant count.
+  - The JSON output carries `"ascension": null` for unset costumes (dataclass
+    serialization), while the pb only sets the field when resolved, so
+    `HasField` stays meaningful.
