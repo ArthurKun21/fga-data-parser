@@ -6,6 +6,7 @@ from .craft_essence import CraftEssence, CraftEssenceAssets, CraftEssenceSkill
 from .enums import CardType, CraftEssenceFlag, NoblePhantasmTarget, ServantFlag
 from .mystic_code import Assets, MysticCode
 from .servant import (
+    COSTUME_ID_MIN,
     AppendPassive,
     AppendPassiveSkill,
     Costume,
@@ -14,7 +15,13 @@ from .servant import (
     ServantAssetGroup,
     ServantAssets,
 )
-from .skill import Skill, SkillLocked, ascension_stage
+from .skill import (
+    ASCENSION_STAGE_MAX,
+    ASCENSION_STAGE_MIN,
+    Skill,
+    SkillLocked,
+    ascension_stage,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -25,9 +32,6 @@ PLAYABLE_TYPES = {"normal", "heroine"}
 # (1-4 ascension, 11+ costume). Other cond types (questClear, svtLimit, ...)
 # are deliberately not captured.
 EQUIP_WITH_TARGET_COSTUME = "equipWithTargetCostume"
-
-# Stages from here on are costume ids; below are the ascension stages 1-4.
-COSTUME_ID_MIN = 11
 
 # A gate's condNum is the servant's figure id, not a stage: the ascension
 # figures are ids 0, 1 and 3, and figure 3 is shown at stages 3 and 4.
@@ -41,6 +45,7 @@ def build_servants(
     *,
     region: str = "JP",
     raw_basic_servants: list[dict[str, Any]] | None = None,
+    costume_bases: dict[int, dict[int, int | None]] | None = None,
 ) -> list[Servant]:
     """Convert raw Atlas servant data into Servant models, sorted by collection number.
 
@@ -48,6 +53,8 @@ def build_servants(
     other regions must keep their official text because it feeds the
     translation table as values. raw_basic_servants is the same region's
     basic_servant export, the only source of the costume table.
+    costume_bases is the JP game data's costume -> support base limit count
+    map, applied to every region because costume ids are global.
     """
     playable = [raw for raw in raw_servants if raw.get("type") in PLAYABLE_TYPES]
     playable.sort(key=lambda raw: raw.get("collectionNo", 0))
@@ -93,7 +100,10 @@ def build_servants(
             nps=nps,
             skills=skills,
             append_passives=_build_append_passives(raw.get("appendPassive", [])),
-            costumes=_build_costumes(basic_by_id.get(servant_id)),
+            costumes=_build_costumes(
+                basic_by_id.get(servant_id),
+                (costume_bases or {}).get(servant_id, {}),
+            ),
         )
         servant_list.append(servant)
 
@@ -269,27 +279,58 @@ def _build_append_passives(raw_append_passives: list[dict[str, Any]]) -> list[Ap
     return append_passives
 
 
-def _build_costumes(basic_servant: dict[str, Any] | None) -> list[Costume]:
+def _build_costumes(
+    basic_servant: dict[str, Any] | None,
+    bases: dict[int, int | None],
+) -> list[Costume]:
     """Convert a basic_servant entry's "costume" map into Costume models, sorted by id.
 
     The map is keyed by figure id and also lists the ascension figures (ids 0,
     1, 3), which are plain ascension stages rather than costumes, so they are
-    skipped.
+    skipped. bases is the servant's costume id -> raw support base limit count
+    map from the JP game data.
     """
     costumes: list[Costume] = []
     for raw in (basic_servant or {}).get("costume", {}).values():
-        if raw.get("id", 0) < COSTUME_ID_MIN:
+        costume_id = raw.get("id", 0)
+        if costume_id < COSTUME_ID_MIN:
             continue
         costumes.append(
             Costume(
-                id=raw.get("id", 0),
+                id=costume_id,
                 battle_chara_id=raw.get("battleCharaId", 0),
                 short_name=raw.get("shortName", ""),
                 costume_collection_no=raw.get("costumeCollectionNo", 0),
+                ascension=_resolve_costume_ascension(costume_id, bases),
             )
         )
     costumes.sort(key=lambda costume: costume.id)
     return costumes
+
+
+def _resolve_costume_ascension(costume_id: int, bases: dict[int, int | None]) -> int | None:
+    """Resolve a costume's raw support base limit count to an ascension stage.
+
+    The raw value is a stage 1-4, or another costume id whose own base applies
+    (Mash's 20 -> 17 -> 3). None means the costume is not tied to an ascension.
+    """
+    seen: set[int] = set()
+    current = costume_id
+    while current not in seen:
+        seen.add(current)
+        value = bases.get(current)
+        if value is None:
+            return None
+        if ASCENSION_STAGE_MIN <= value <= ASCENSION_STAGE_MAX:
+            return value
+        if value < COSTUME_ID_MIN:
+            raise ValueError(f"Costume {costume_id}: unsupported support base limit count {value}")
+        if value not in bases:
+            raise ValueError(
+                f"Costume {costume_id}: support base limit count points at unknown costume {value}"
+            )
+        current = value
+    raise ValueError(f"Costume {costume_id}: support base limit count cycle")
 
 
 def _build_nps(raw_nps: list[dict[str, Any]], *, svt_id: int | None = None) -> list[NoblePhantasm]:

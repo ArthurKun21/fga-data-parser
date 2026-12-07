@@ -3,6 +3,9 @@ from dataclasses import dataclass, field
 from .enums import CardType, NoblePhantasmTarget, ServantFlag
 from .skill import Skill, SkillLocked
 
+# Stage numbers from here on are costume ids; below are the ascension stages 1-4.
+COSTUME_ID_MIN = 11
+
 
 @dataclass
 class NoblePhantasm:
@@ -63,6 +66,10 @@ class Costume:
     # Release number over all costumes; 0 for story-only variants a player can
     # never equip.
     costume_collection_no: int
+    # Ascension stage (1-4) the costume's appearance is tied to; None when the
+    # costume works at any ascension. A raw support base limit count that
+    # points at another costume id is resolved to that costume's stage.
+    ascension: int | None = None
 
 
 @dataclass

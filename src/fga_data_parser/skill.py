@@ -11,6 +11,10 @@ logger = logging.getLogger(__name__)
 # limitCounts 1 and 2, the third and fourth are limitCounts 3 and 4.
 ASCENSION_STAGE_BY_LIMIT_COUNT = {0: 1, 1: 2, 2: 2, 3: 3, 4: 4}
 
+# Valid ascension stages, the key space of every ascension asset map.
+ASCENSION_STAGE_MIN = 1
+ASCENSION_STAGE_MAX = 4
+
 
 def ascension_stage(limit_count: int) -> int:
     """Convert a raw limitCount 0-4 into its ascension stage 1-4.

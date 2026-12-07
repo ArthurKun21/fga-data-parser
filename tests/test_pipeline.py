@@ -923,6 +923,83 @@ def test_servant_without_basic_entry_has_no_costumes() -> None:
     assert other.costumes == []
 
 
+def _costume_row(costume_id: int, figure: int) -> dict[str, Any]:
+    return {
+        "id": costume_id,
+        "costumeCollectionNo": 1,
+        "battleCharaId": figure,
+        "shortName": f"costume {costume_id}",
+    }
+
+
+def test_costume_ascension_resolves_chains() -> None:
+    basic_servant = {
+        "id": 100100,
+        "costume": {
+            "100130": _costume_row(11, 100130),
+            "100140": _costume_row(12, 100140),
+            "100150": _costume_row(13, 100150),
+            "100190": _costume_row(17, 100190),
+            "100210": _costume_row(20, 100210),
+        },
+    }
+    # 13 and 20 point at another costume; 12 is a costume without an ascension.
+    bases = {100100: {11: 2, 12: None, 13: 17, 17: 3, 20: 17}}
+
+    (servant,) = build_servants(
+        [make_servant()], raw_basic_servants=[basic_servant], costume_bases=bases
+    )
+
+    assert [(costume.id, costume.ascension) for costume in servant.costumes] == [
+        (11, 2),
+        (12, None),
+        (13, 3),
+        (17, 3),
+        (20, 3),
+    ]
+
+
+def test_costume_ascension_is_unset_without_game_data() -> None:
+    basic_servant = {"id": 100100, "costume": {"100130": _costume_row(11, 100130)}}
+
+    (servant,) = build_servants([make_servant()], raw_basic_servants=[basic_servant])
+
+    assert servant.costumes[0].ascension is None
+
+
+def test_costume_ascension_unknown_costume_target_raises() -> None:
+    basic_servant = {"id": 100100, "costume": {"100130": _costume_row(11, 100130)}}
+
+    with pytest.raises(ValueError, match="unknown costume 99"):
+        build_servants(
+            [make_servant()],
+            raw_basic_servants=[basic_servant],
+            costume_bases={100100: {11: 99}},
+        )
+
+
+def test_costume_ascension_cycle_raises() -> None:
+    basic_servant = {"id": 100100, "costume": {"100130": _costume_row(11, 100130)}}
+
+    with pytest.raises(ValueError, match="cycle"):
+        build_servants(
+            [make_servant()],
+            raw_basic_servants=[basic_servant],
+            costume_bases={100100: {11: 12, 12: 11}},
+        )
+
+
+def test_costume_ascension_out_of_range_raises() -> None:
+    basic_servant = {"id": 100100, "costume": {"100130": _costume_row(11, 100130)}}
+
+    with pytest.raises(ValueError, match="unsupported support base limit count 5"):
+        build_servants(
+            [make_servant()],
+            raw_basic_servants=[basic_servant],
+            costume_bases={100100: {11: 5}},
+        )
+
+
 def test_builds_mystic_codes() -> None:
     (mystic_code,) = build_mystic_codes([make_mystic_code()])
 

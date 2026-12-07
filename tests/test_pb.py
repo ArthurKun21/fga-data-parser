@@ -117,7 +117,14 @@ def make_servant() -> Servant:
                 battle_chara_id=800140,
                 short_name="オルテナウス",
                 costume_collection_no=8,
-            )
+                ascension=3,
+            ),
+            Costume(
+                id=13,
+                battle_chara_id=800150,
+                short_name="オルテナウス改修型",
+                costume_collection_no=9,
+            ),
         ],
     )
 
@@ -153,6 +160,10 @@ def test_servant_round_trip() -> None:
     assert (costume.id, costume.battle_chara_id) == (12, 800140)
     assert costume.short_name == "オルテナウス"
     assert costume.costume_collection_no == 8
+    # Unset and set ascension bases must stay distinguishable.
+    assert costume.HasField("ascension")
+    assert costume.ascension == 3
+    assert not servant.costumes[1].HasField("ascension")
 
     skill = servant.skills[0]
     assert skill.id == 1

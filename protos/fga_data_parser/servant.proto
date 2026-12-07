@@ -76,6 +76,12 @@ message Costume {
   // Release number over all costumes; 0 for story-only variants a player can
   // never equip.
   int32 costume_collection_no = 4;
+  // Ascension stage (1-4) this costume's appearance is tied to, from the
+  // support base limit count of the JP game data
+  // (mstSvtCostume.script.supportBaseLimitCount). Unset = the costume is not
+  // tied to an ascension. A value pointing at another costume id is resolved
+  // to that costume's stage.
+  optional int32 ascension = 5;
 }
 
 message Servant {

@@ -67,12 +67,15 @@ def _servant_message(servant: Servant) -> servant_pb2.Servant:
 
 
 def _costume_message(costume: Costume) -> servant_pb2.Costume:
-    return servant_pb2.Costume(
+    message = servant_pb2.Costume(
         id=costume.id,
         battle_chara_id=costume.battle_chara_id,
         short_name=costume.short_name,
         costume_collection_no=costume.costume_collection_no,
     )
+    if costume.ascension is not None:
+        message.ascension = costume.ascension
+    return message
 
 
 def _noble_phantasm_message(noble_phantasm: NoblePhantasm) -> servant_pb2.NoblePhantasm:
