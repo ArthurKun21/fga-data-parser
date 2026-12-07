@@ -505,3 +505,231 @@ miss Melusine 11/12, Artoria's and U-Olga's costumes.
   - The JSON output carries `"ascension": null` for unset costumes (dataclass
     serialization), while the pb only sets the field when resolved, so
     `HasField` stays meaningful.
+
+---
+
+# Code review: remove unnecessary protos and code
+
+- **Status:** implemented and verified
+- **Scope:** `protos/fga_data_parser/*.proto`, `src/fga_data_parser/`
+  (`skill.py`, `servant.py`, `pipeline.py`, `pb.py`, `cli.py`, `game_data.py`),
+  `tests/`, `release.yml`, `AGENTS.md`, `.gitignore`, `pyproject.toml`, `docs/`
+
+## Review findings
+
+Reviewed `master...feat/handle-ascension` (19 commits, +2363/−110). The branch is
+based on current master, 189 tests pass and ruff is clean. The svtId row filter,
+the sprite `"3"` → `"4"` copy, the `optional` transform ascension and the chain
+resolution with cycle detection are correct and documented.
+
+Issues worth addressing regardless of the trims:
+
+1. **Strict failures on upstream data can break the daily release** —
+   `_gate_stages` raises for any ascension gate figure other than 3 and
+   `ascension_stage` for any limitCount outside 0–4. One new servant fails the
+   whole run (all regions, all `.pb` files). **Decision: keep failing loudly**
+   (same policy as the strict enums) and document that the release can hard-fail
+   on new game data.
+2. **Breaking semantic changes ship without a consumer-facing note** — `locked`
+   changes from limitCount 0–4 to stage 1–4 and gate 3 expands to `[3, 4]`,
+   `TransformDetail.ascension` goes from `0` to unset and `commands`/`status`
+   gain a `"4"` key. The consuming app must update in lockstep; note it in the
+   PR/release description.
+3. **`displaced` can hide the base kit while the gated kit is still
+   unlock-gated** — `_apply_displacements` ignores `unlock_ascension`, so a gated
+   entry with gate stage 3 and `unlock_ascension` 4 would displace the base at
+   stage 3 while itself being unavailable until stage 4. Not hit by current
+   data; solved by moving the rule to the consumer (see trim 2).
+4. **Silent defaults in `_build_costumes`** — `raw.get("id", 0)` and
+   `battleCharaId` default 0 contradict the strict parsing used elsewhere and
+   emit costumes that join to nothing.
+5. **Docs/UX gaps** — `--game-data` is missing from README's flag table and the
+   checkout is only documented in AGENTS. Removed with trim 3.
+6. **Smaller nits** — `condition["condNum"]` raises `KeyError` instead of a
+   clear `ValueError`; the availability formula is documented on `locked`
+   instead of the `Skill` message; the `TransformDetail.ascension` comment
+   carries leftover prose; `COSTUME_ID_MIN` and the stage constants live in
+   different modules; this plan's earlier sections are stale
+   (`_ASCENSION_GATE_LIMIT_COUNTS`, "stage is a limitCount 0–4", unlock
+   `0/1/3` vs the implemented `1/2/3`, a `Costume` without `ascension`).
+
+Trim candidates and decisions:
+
+1. **Flatten `SkillLocked` to `repeated int32` — decided yes.** The stage space
+   is already partitioned (`COSTUME_ID_MIN`), the docs say 0 is never a real
+   stage, and every consumer check is membership. Removes the message, the
+   dataclass, `_skill_locked_message`, `_stage_lock`, `_stages` and makes every
+   test assertion a plain list. Wire-breaking, but the branch already breaks
+   wire semantics.
+2. **Drop `displaced` — decided yes.** It is a pure function of the siblings'
+   `locked` lists grouped by `num`; the client derives it. Removes the proto
+   fields, `_apply_displacements` and five tests, and prevents issue 3 by
+   construction.
+3. **Remove the `Costume.ascension` slice — decided yes.** Purely descriptive
+   per the docs, and it costs `game_data.py`, the `--game-data` argument and
+   hard runtime dependency, the CI clone step, `_resolve_costume_ascension`, 8
+   tests and ~80 doc lines. `Costume` returns to the approved shape
+   (`id`, `battle_chara_id`, `short_name`, `costume_collection_no`).
+4. **Doc duplication — trim.** The stage table, lookup, displacement rule and
+   affected-servants table exist in both `docs/fga_data_parser.md` and
+   `docs/servant_ascension.md` (and partly here). Keep format/decisions in the
+   former, evidence/queries in the latter.
+5. **Duplicate transform tests — trim.** `test_skill.py` and `test_pipeline.py`
+   cover the same two transform behaviors at both layers; keep the unit ones.
+
+## Fix plan
+
+1. **Protos**
+   - `common.proto`: delete `SkillLocked`; `Skill.locked` becomes
+     `repeated int32 locked = 8;`; delete `displaced = 9`; keep
+     `unlock_ascension = 10`. Move the availability formula to the `Skill`
+     message and add the client-side displacement derivation. Clean the
+     `TransformDetail.ascension` comment.
+   - `servant.proto`: `NoblePhantasm.locked` becomes `repeated int32 locked = 6;`;
+     delete `displaced = 8`; drop `Costume.ascension`.
+2. **`skill.py`** — delete `SkillLocked`; `Skill.locked: list[int]` and the
+   `Skill.create` parameter become ints; delete `Skill.displaced`; delete
+   `ASCENSION_STAGE_MIN/MAX` (only the removed resolver used them); move
+   `COSTUME_ID_MIN` here next to the stage constants.
+3. **`servant.py`** — delete `NoblePhantasm.displaced`, `Costume.ascension` and
+   `COSTUME_ID_MIN`.
+4. **`pipeline.py`** — delete `_apply_displacements`, `_stage_lock`, `_stages`,
+   `_resolve_costume_ascension`; `_equip_costume_locks` returns sorted stage
+   ints and reads `condNum` with a clear `ValueError`; `_build_costumes` parses
+   `id`/`battleCharaId` strictly; `build_servants` keeps
+   `raw_basic_servants` but loses `costume_bases`.
+5. **`pb.py`** — pass `locked` straight through; drop `_skill_locked_message`
+   and the `Costume.ascension` handling.
+6. **Delete `game_data.py` and `tests/test_game_data.py`**; `cli.py` loses
+   `--game-data` and the `load_costume_bases` call.
+7. **Config** — `release.yml` loses the game-data checkout (keep
+   `basic_servant*.json` in `DATA_FILES`); revert the `fgo-game-data` entries in
+   `AGENTS.md`, `.gitignore` and the `pyproject.toml` ruff exclude.
+8. **Tests** — flat stage lists everywhere; delete the displacement and costume
+   ascension cases and the duplicate transform cases in `test_pipeline.py`;
+   `test_cli.py` drops the game-data fixture and the `ascension` assertion;
+   `test_pb.py` drops `displaced`/`HasField("ascension")` on costumes.
+9. **Docs** — rewrite the availability section for the client-side rule, remove
+   every game-data and `Costume.ascension` reference, trim the duplication, and
+   note in the robustness rules that unknown stage gates fail the release.
+10. **This plan** — mark the flatten/drop/remove follow-up implemented and keep
+    the stale earlier sections as history.
+
+## Behavior changes from the review fixes
+
+- `locked` on skills and NPs becomes a flat list of stage ints (1–4, 11+),
+  same values as before.
+- `displaced` disappears from skills and NPs; consumers derive it per slot.
+- `costumes[]` keeps `id`/`battle_chara_id`/`short_name`/`costume_collection_no`
+  and loses `ascension`; the parser no longer reads `fgo-game-data` or accepts
+  `--game-data`.
+- Nothing else changes: `unlock_ascension`, `transform.ascension`, `assets`,
+  mystic codes and craft essences stay as verified above.
+
+## Verify
+
+1. `uv run python scripts/generate_proto.py`
+2. `uv run pytest`
+3. `uv run ruff format .` + `uv run ruff check .`
+4. Smoke run `uv run fga-data-parser --regions JP` without a game-data checkout,
+   then jq spot-checks on `servant_data.json`:
+   - 4000100 — 2512650 `locked = [3, 4]`; no `displaced` key.
+   - 205000 — 2281675 `locked = [3, 4]`, transform ascension 2.
+   - 304800 — 888575 `locked = [3, 4, 13]`; costumes 11/12/13 with figure ids
+     and no `ascension` key.
+   - 800100 — 459550 `locked = [12, 13]`; 2476450 `locked = [17]`.
+   - 100100 — `unlock_ascension` 1/2/3; costume 11 → 100130.
+5. `uv run fgo-translate` once, to confirm the new key shape still builds.
+
+## Notes
+
+- **Verification result:** proto bindings regenerated, 176 tests pass, ruff
+  format/check clean, and the JP smoke run works without any game-data
+  checkout. `locked` is a flat stage list (`[3, 4]`, `[3, 4, 13]`, `[17, 19,
+  20]`), no `displaced` key remains, and `costumes` keeps only
+  `id`/`battle_chara_id`/`short_name`/`costume_collection_no`.
+- **Deviations from the fix plan:**
+  - `_required_int` moved into `pipeline.py` rather than staying in the removed
+    `game_data.py`; the stricter costume parsing also checks
+    `costumeCollectionNo`.
+  - `Skill.create`/`Skill.locked` now take `list[int]` directly, so the
+    `_skill_locked_message` helper and the `SkillLocked` dataclass are gone.
+  - `docs/servant_ascension.md` loses the game-data snapshot row, the
+    `mstSvtCostume` field table, the costume-base section and edge case 20; the
+    re-check queries now use flat stage ints.
+- The earlier sections of this plan are kept as history; where they mention
+  `displaced`, `Costume.ascension`, `SkillLocked` or the game-data checkout, this
+  follow-up supersedes them.
+
+---
+
+# Follow-up: restore the costume ascension binding (T3 reverted)
+
+- **Status:** implemented and verified
+- **Scope:** `src/fga_data_parser/game_data.py`, `cli.py`, `pipeline.py`,
+  `servant.py`, `pb.py`, `protos/fga_data_parser/servant.proto`, `tests/`,
+  `release.yml`, `AGENTS.md`, `.gitignore`, `pyproject.toml`, `docs/`
+
+## Why
+
+The consumer needs `costumes[]` **and** the ascension each costume's appearance
+is tied to. The review's T3 removed the whole slice as descriptive-only; that
+decision is reversed. T1 (flat `int32` `locked`) and T2 (no `displaced`) stay as
+implemented.
+
+## Decisions
+
+- **The game-data checkout is required again.** A missing
+  `fgo-game-data/master/mstSvtCostume.json` raises with the clone hint, so CI can
+  never ship costumes without the binding.
+- **Restore the costume slice only**: no `displaced`, `locked` stays a flat stage
+  list, unknown stage gates keep failing loudly.
+
+## Plan
+
+1. Restore `src/fga_data_parser/game_data.py` and `tests/test_game_data.py` from
+   `HEAD`; import `COSTUME_ID_MIN` from `skill.py` (its new home).
+2. `cli.py`: `--game-data` (default `./fgo-game-data`), `load_costume_bases`
+   before the region loop, `costume_bases` passed to `_parse_region` and
+   `build_servants`, load log line.
+3. `pipeline.py`: `build_servants(..., costume_bases=None)`,
+   `_build_costumes(basic_servant, bases)`, `_resolve_costume_ascension` (stage
+   1–4, costume-id chains, unknown/cycle/out-of-range errors). Keep the strict
+   `_required_int` costume parsing.
+4. `servant.py`: `Costume.ascension: int | None = None`.
+5. Proto: `optional int32 ascension = 5;` on `Costume` (drop `reserved 5`),
+   comment restored; regenerate bindings.
+6. `pb.py`: set `ascension` only when not `None`, so `HasField` means resolved.
+7. Tests: costume `HasField("ascension")` round-trip; pipeline direct value,
+   unset, chain, unknown target, cycle, out-of-range, no map; CLI game-data
+   fixture + `--game-data` + `ascension` in the costume assertion.
+8. Config: release-workflow checkout step, `AGENTS.md` (overview, never-commit
+   rule, commands, layout, ruff exclusion, CI note), `.gitignore`, ruff exclude.
+9. Docs: restore the data-flow block, `costumes[id].ascension` lookup, Costumes
+   paragraph, schema bullet and the required-checkout robustness rule in
+   `docs/fga_data_parser.md`; restore the fgo-game-data snapshot row, the
+   `mstSvtCostume` field table, the "Costume ascension bases" section, edge case
+   20 and the `G` re-check queries in `docs/servant_ascension.md`.
+10. Verify: `generate_proto.py`, `pytest`, `ruff check`/`format --check`, JP
+    smoke run with the checkout, jq check that `costumes[]` carries `ascension`
+    only where the JP master has a base, and `fgo-translate` still builds.
+
+## Expected output
+
+- `costumes[]` rows gain `ascension` again: 66 of 153 JP costumes (25 at 1, 32
+  at 2, 8 at 3, one chain), 52 CN, 46 TW/KR, 44 NA; all others omit it.
+- `locked` remains a flat stage list and no `displaced` key returns.
+- The parser again requires the fgo-game-data JP checkout.
+
+## Notes
+
+- **Verification result:** bindings regenerated, 185 tests pass, ruff
+  format/check clean. The JP smoke run logs `Loaded costume ascension bases for
+  122 servants` and emits 66 JP costumes with `ascension` (25 at 1, 32 at 2,
+  9 at 3 after the Mash chain), matching the earlier snapshot; Melusine
+  11/12/13 → 1/2/3, Mash 20 → 3, and all other costumes omit the key. The
+  `fgo-translate` run still builds.
+- **Restore choices:** `game_data.py` now imports `COSTUME_ID_MIN` from
+  `skill.py`; `ASCENSION_STAGE_MIN/MAX` came back in `skill.py` for the chain
+  resolver. The review's stricter costume-row parsing is kept. T1 (flat
+  `int32` `locked`) and T2 (no `displaced`) are untouched.
