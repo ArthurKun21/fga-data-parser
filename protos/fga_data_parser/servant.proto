@@ -20,17 +20,16 @@ message NoblePhantasm {
   string   name      = 3;
   CardType card_type = 4;
   repeated NoblePhantasmTarget targets = 5;
-  // Stage gates from releaseConditions / npSvts releaseConditions of condType
-  // "equipWithTargetCostume": the NP only exists in these stages, empty = every
-  // form. An ascension gate of 3 is expanded to 3 and 4. Other release
-  // condition types (questClear etc.) are not captured.
-  repeated SkillLocked locked = 6;
+  // Stages the NP only exists in, from releaseConditions / npSvts
+  // releaseConditions of condType "equipWithTargetCostume"; empty = every form.
+  // A stage is an ascension 1-4 or a costume id (11+); an ascension gate of 3
+  // is expanded to 3 and 4. Other release condition types (questClear etc.) are
+  // not captured. See Skill.locked for the availability rule.
+  repeated int32 locked = 6;
+  reserved 8;  // was the derived `displaced` list
   // Atlas "detail": the description with level-dependent values already
   // resolved (the "unmodifiedDetail" field keeps [{0}] placeholders).
   string   detail    = 7;
-  // Stages where a gated NP of the same slot takes over, so this NP is not
-  // used there; empty = never displaced.
-  repeated SkillLocked displaced = 8;
 }
 
 // Image URLs for one aspect of a servant. The ascension maps are keyed by

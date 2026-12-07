@@ -1,10 +1,7 @@
 from dataclasses import dataclass, field
 
 from .enums import CardType, NoblePhantasmTarget, ServantFlag
-from .skill import Skill, SkillLocked
-
-# Stage numbers from here on are costume ids; below are the ascension stages 1-4.
-COSTUME_ID_MIN = 11
+from .skill import Skill
 
 
 @dataclass
@@ -15,11 +12,9 @@ class NoblePhantasm:
     detail: str
     card_type: CardType
     targets: list[NoblePhantasmTarget] = field(default_factory=list)
-    # Stage gates (see SkillLocked); empty = available in every form.
-    locked: list[SkillLocked] = field(default_factory=list)
-    # Stages where a gated NP of the same slot takes over; empty = never
-    # displaced.
-    displaced: list[SkillLocked] = field(default_factory=list)
+    # Stages the NP only exists in: ascensions 1-4 or costume ids (11+); empty
+    # = available in every form.
+    locked: list[int] = field(default_factory=list)
 
 
 @dataclass

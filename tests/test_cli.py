@@ -33,6 +33,16 @@ def make_basic_servant() -> dict[str, Any]:
     }
 
 
+def _write_game_data(tmp_path: Path) -> Path:
+    game_data_dir = tmp_path / "fgo-game-data"
+    path = game_data_dir / "master" / "mstSvtCostume.json"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(
+        orjson.dumps([{"svtId": 100100, "id": 11, "script": {"supportBaseLimitCount": 2}}])
+    )
+    return game_data_dir
+
+
 def _stub_download(monkeypatch, raw_by_region: dict[str, dict[str, list[dict[str, Any]]]]) -> None:
     """Serve per-region fixture payloads instead of downloading the exports."""
 
@@ -44,16 +54,6 @@ def _stub_download(monkeypatch, raw_by_region: dict[str, dict[str, list[dict[str
         file_path.write_bytes(orjson.dumps(raw_by_region[region][stem]))
 
     monkeypatch.setattr(cli, "download_data", download)
-
-
-def _write_game_data(tmp_path: Path) -> Path:
-    game_data_dir = tmp_path / "fgo-game-data"
-    path = game_data_dir / "master" / "mstSvtCostume.json"
-    path.parent.mkdir(parents=True)
-    path.write_bytes(
-        orjson.dumps([{"svtId": 100100, "id": 11, "script": {"supportBaseLimitCount": 2}}])
-    )
-    return game_data_dir
 
 
 def test_cli_writes_jp_proto_and_region_suffixed_json(tmp_path, monkeypatch) -> None:

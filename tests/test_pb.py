@@ -27,7 +27,6 @@ from fga_data_parser.skill import (
     NoblePhantasm3Update,
     ScriptFunction,
     Skill,
-    SkillLocked,
     TransformDetail,
 )
 
@@ -58,8 +57,7 @@ def make_skill() -> Skill:
                 transform=TransformDetail(target=100100, ascension=2),
             ),
         ],
-        locked=[SkillLocked(costume=12), SkillLocked(costume=13)],
-        displaced=[SkillLocked(ascension=3), SkillLocked(ascension=4)],
+        locked=[12, 13],
         unlock_ascension=3,
     )
 
@@ -92,8 +90,7 @@ def make_servant() -> Servant:
                 name="Excalibur",
                 detail="Deal heavy damage to all enemies.",
                 card_type=CardType.BUSTER,
-                locked=[SkillLocked(costume=17), SkillLocked(costume=19)],
-                displaced=[SkillLocked(ascension=3), SkillLocked(ascension=4)],
+                locked=[17, 19],
             )
         ],
         skills=[make_skill()],
@@ -152,9 +149,7 @@ def test_servant_round_trip() -> None:
     assert (np.id, np.num, np.name) == (100101, 1, "Excalibur")
     assert np.detail == "Deal heavy damage to all enemies."
     assert np.card_type == common_pb2.CardType.BUSTER
-    # The unset side of a gate round-trips as the proto default 0.
-    assert [(lock.costume, lock.ascension) for lock in np.locked] == [(17, 0), (19, 0)]
-    assert [(lock.costume, lock.ascension) for lock in np.displaced] == [(0, 3), (0, 4)]
+    assert list(np.locked) == [17, 19]
 
     costume = servant.costumes[0]
     assert (costume.id, costume.battle_chara_id) == (12, 800140)
@@ -168,8 +163,7 @@ def test_servant_round_trip() -> None:
     skill = servant.skills[0]
     assert skill.id == 1
     assert skill.cooldown == 7
-    assert [(lock.costume, lock.ascension) for lock in skill.locked] == [(12, 0), (13, 0)]
-    assert [(lock.costume, lock.ascension) for lock in skill.displaced] == [(0, 3), (0, 4)]
+    assert list(skill.locked) == [12, 13]
     assert skill.unlock_ascension == 3
     assert [function.target for function in skill.functions] == [
         common_pb2.SkillTarget.CHOICE_2,
@@ -284,8 +278,7 @@ def test_noble_phantasm_targets_round_trip() -> None:
             detail="詳細。",
             card_type=CardType.ARTS,
             targets=[NoblePhantasmTarget.NOBLE_PHANTASM_TARGET_TRANSFORM],
-            locked=[SkillLocked(ascension=3), SkillLocked(costume=13)],
-            displaced=[SkillLocked(costume=12)],
+            locked=[3, 13],
         ),
     ]
 
@@ -294,15 +287,10 @@ def test_noble_phantasm_targets_round_trip() -> None:
     plain, transforming = parsed.servants[0].nps
     assert list(plain.targets) == []
     assert list(plain.locked) == []
-    assert list(plain.displaced) == []
     assert list(transforming.targets) == [
         servant_pb2.NoblePhantasmTarget.NOBLE_PHANTASM_TARGET_TRANSFORM
     ]
-    assert [(lock.costume, lock.ascension) for lock in transforming.locked] == [
-        (0, 3),
-        (13, 0),
-    ]
-    assert [(lock.costume, lock.ascension) for lock in transforming.displaced] == [(12, 0)]
+    assert list(transforming.locked) == [3, 13]
 
 
 def test_craft_essence_round_trip() -> None:

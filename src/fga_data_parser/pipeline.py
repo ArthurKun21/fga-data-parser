@@ -1,12 +1,10 @@
 import logging
-from collections import defaultdict
 from typing import Any
 
 from .craft_essence import CraftEssence, CraftEssenceAssets, CraftEssenceSkill
 from .enums import CardType, CraftEssenceFlag, NoblePhantasmTarget, ServantFlag
 from .mystic_code import Assets, MysticCode
 from .servant import (
-    COSTUME_ID_MIN,
     AppendPassive,
     AppendPassiveSkill,
     Costume,
@@ -18,8 +16,8 @@ from .servant import (
 from .skill import (
     ASCENSION_STAGE_MAX,
     ASCENSION_STAGE_MIN,
+    COSTUME_ID_MIN,
     Skill,
-    SkillLocked,
     ascension_stage,
 )
 
@@ -83,8 +81,6 @@ def build_servants(
         servant_id = raw.get("id", 0)
         skills = _parse_skills(raw.get("skills", []), svt_id=servant_id)
         nps = _build_nps(raw.get("noblePhantasms", []), svt_id=servant_id)
-        _apply_displacements(skills)
-        _apply_displacements(nps)
 
         servant = Servant(
             id=servant_id,
@@ -292,15 +288,15 @@ def _build_costumes(
     """
     costumes: list[Costume] = []
     for raw in (basic_servant or {}).get("costume", {}).values():
-        costume_id = raw.get("id", 0)
+        costume_id = _required_int(raw, "id")
         if costume_id < COSTUME_ID_MIN:
             continue
         costumes.append(
             Costume(
                 id=costume_id,
-                battle_chara_id=raw.get("battleCharaId", 0),
+                battle_chara_id=_required_int(raw, "battleCharaId"),
                 short_name=raw.get("shortName", ""),
-                costume_collection_no=raw.get("costumeCollectionNo", 0),
+                costume_collection_no=_required_int(raw, "costumeCollectionNo"),
                 ascension=_resolve_costume_ascension(costume_id, bases),
             )
         )
@@ -331,6 +327,13 @@ def _resolve_costume_ascension(costume_id: int, bases: dict[int, int | None]) ->
             )
         current = value
     raise ValueError(f"Costume {costume_id}: support base limit count cycle")
+
+
+def _required_int(raw: dict[str, Any], key: str) -> int:
+    value = raw.get(key)
+    if not isinstance(value, int):
+        raise ValueError(f"Costume row has no integer {key}: {raw!r}")
+    return value
 
 
 def _build_nps(raw_nps: list[dict[str, Any]], *, svt_id: int | None = None) -> list[NoblePhantasm]:
@@ -372,7 +375,7 @@ def _equip_costume_locks(
     sources: list[dict[str, Any] | list[dict[str, Any]] | None],
     *,
     svt_id: int | None,
-) -> list[SkillLocked]:
+) -> list[int]:
     """Collect the stages an entry is gated to, sorted; empty = ungated.
 
     A source is a skillSvts/npSvts row or a bare conditions list (an NP's
@@ -390,8 +393,11 @@ def _equip_costume_locks(
             conditions = source.get("releaseConditions")
         for condition in conditions or []:
             if condition.get("condType") == EQUIP_WITH_TARGET_COSTUME:
-                stages.update(_gate_stages(condition["condNum"]))
-    return [_stage_lock(stage) for stage in sorted(stages)]
+                cond_num = condition.get("condNum")
+                if not isinstance(cond_num, int):
+                    raise ValueError(f"Stage gate has no integer condNum: {condition!r}")
+                stages.update(_gate_stages(cond_num))
+    return sorted(stages)
 
 
 def _gate_stages(cond_num: int) -> tuple[int, ...]:
@@ -406,41 +412,6 @@ def _gate_stages(cond_num: int) -> tuple[int, ...]:
         return _ASCENSION_GATE_STAGES[cond_num]
     except KeyError:
         raise ValueError(f"Unknown ascension figure in a stage gate: {cond_num}") from None
-
-
-def _stage_lock(stage: int) -> SkillLocked:
-    return SkillLocked(
-        costume=stage if stage >= COSTUME_ID_MIN else None,
-        ascension=None if stage >= COSTUME_ID_MIN else stage,
-    )
-
-
-def _stages(locks: list[SkillLocked]) -> list[int]:
-    """The stage numbers of the given entries, flattened."""
-    stages: list[int] = []
-    for lock in locks:
-        stage = lock.costume if lock.costume is not None else lock.ascension
-        if stage is not None:
-            stages.append(stage)
-    return stages
-
-
-def _apply_displacements(entries: list[Skill] | list[NoblePhantasm]) -> None:
-    """Fill in where a gated entry of the same slot takes over.
-
-    At a stage a gated entry applies to, it replaces the entries of its slot
-    that are not gated to that stage: U-Olga Marie's kit swap at ascension 3,
-    Mash's base kit while in Ortinax. Priority is no signal, since Elisabeth's
-    gated NPs have a lower priority than the NP they replace.
-    """
-    slots: dict[int, list[Skill] | list[NoblePhantasm]] = defaultdict(list)
-    for entry in entries:
-        slots[entry.num].append(entry)
-    for slot in slots.values():
-        gated_stages = {stage for entry in slot for stage in _stages(entry.locked)}
-        for entry in slot:
-            own_stages = set(_stages(entry.locked))
-            entry.displaced = [_stage_lock(stage) for stage in sorted(gated_stages - own_stages)]
 
 
 def _transform_target_ids(raw_servant: dict[str, Any]) -> set[int]:

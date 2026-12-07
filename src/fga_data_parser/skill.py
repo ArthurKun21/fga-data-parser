@@ -15,6 +15,9 @@ ASCENSION_STAGE_BY_LIMIT_COUNT = {0: 1, 1: 2, 2: 2, 3: 3, 4: 4}
 ASCENSION_STAGE_MIN = 1
 ASCENSION_STAGE_MAX = 4
 
+# Stage numbers from here on are costume ids; below are the ascension stages 1-4.
+COSTUME_ID_MIN = 11
+
 
 def ascension_stage(limit_count: int) -> int:
     """Convert a raw limitCount 0-4 into its ascension stage 1-4.
@@ -89,15 +92,6 @@ class ScriptFunction:
 
 
 @dataclass
-class SkillLocked:
-    # One stage: exactly one side is meaningful. costume carries the id of a
-    # costume stage (11+), ascension that of an ascension stage (1-4); None =
-    # not that kind of stage.
-    costume: int | None = None
-    ascension: int | None = None
-
-
-@dataclass
 class Skill:
     id: int
     num: int
@@ -106,12 +100,9 @@ class Skill:
     icon: str
     cooldown: int
     functions: list[ScriptFunction] = field(default_factory=list)
-    # Stage gates (see SkillLocked); empty = available in every form
-    # (see pipeline._equip_costume_locks).
-    locked: list[SkillLocked] = field(default_factory=list)
-    # Stages where a gated skill of the same slot takes over (see
-    # pipeline._apply_displacements); empty = never displaced.
-    displaced: list[SkillLocked] = field(default_factory=list)
+    # Stages the skill only exists in: ascensions 1-4 or costume ids (11+);
+    # empty = available in every form (see pipeline._equip_costume_locks).
+    locked: list[int] = field(default_factory=list)
     # Ascension stage (1-4) the servant must have reached to unlock the skill
     # (raw "condLimitCount" converted); 0 = no ascension requirement.
     unlock_ascension: int = 0
@@ -127,7 +118,7 @@ class Skill:
         cooldown: list[int],
         scripts: dict[str, Any],
         functions: list[dict[str, Any]],
-        locked: list[SkillLocked],
+        locked: list[int],
         unlock_ascension: int = 0,
     ) -> Self:
         """
@@ -150,9 +141,9 @@ class Skill:
                 The skill's raw "script" dictionary.
             functions (list[dict[str, Any]]):
                 The skill's raw "functions" list.
-            locked (list[SkillLocked]):
-                The stages this skill is gated to; empty when it is available
-                in every form.
+            locked (list[int]):
+                The stages this skill is gated to (ascensions 1-4 or costume
+                ids 11+); empty when it is available in every form.
             unlock_ascension (int):
                 The ascension the skill unlocks at; 0 by default.
 

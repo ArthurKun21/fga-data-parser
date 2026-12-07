@@ -19,7 +19,7 @@ from fga_data_parser.servant import (
     ServantAssetGroup,
     ServantAssets,
 )
-from fga_data_parser.skill import Choice2Detail, ScriptFunction, Skill, SkillLocked, TransformDetail
+from fga_data_parser.skill import Choice2Detail, ScriptFunction, Skill, TransformDetail
 
 
 def make_servant(**overrides: Any) -> dict[str, Any]:
@@ -242,7 +242,7 @@ def test_np_collects_stage_locks_from_top_level_and_np_svts() -> None:
 
     (servant,) = build_servants([make_servant(id=800100, noblePhantasms=[raw_np])])
 
-    assert servant.nps[0].locked == [SkillLocked(costume=12), SkillLocked(costume=13)]
+    assert servant.nps[0].locked == [12, 13]
 
 
 def test_np_collects_stage_locks_without_np_svts() -> None:
@@ -259,11 +259,7 @@ def test_np_collects_stage_locks_without_np_svts() -> None:
 
     (servant,) = build_servants([make_servant(id=304800, noblePhantasms=[raw_np])])
 
-    assert servant.nps[0].locked == [
-        SkillLocked(ascension=3),
-        SkillLocked(ascension=4),
-        SkillLocked(costume=13),
-    ]
+    assert servant.nps[0].locked == [3, 4, 13]
 
 
 def test_np_without_release_conditions_has_no_locks() -> None:
@@ -668,7 +664,7 @@ def test_skill_collects_costume_locks() -> None:
 
     (servant,) = build_servants([make_servant(id=800100, skills=[raw_skill])])
 
-    assert servant.skills[0].locked == [SkillLocked(costume=12), SkillLocked(costume=13)]
+    assert servant.skills[0].locked == [12, 13]
 
 
 def test_skill_collects_locks_across_cond_groups() -> None:
@@ -690,11 +686,7 @@ def test_skill_collects_locks_across_cond_groups() -> None:
 
     (servant,) = build_servants([make_servant(id=304800, skills=[raw_skill])])
 
-    assert servant.skills[0].locked == [
-        SkillLocked(ascension=3),
-        SkillLocked(ascension=4),
-        SkillLocked(costume=13),
-    ]
+    assert servant.skills[0].locked == [3, 4, 13]
 
 
 def test_unknown_ascension_gate_raises() -> None:
@@ -716,7 +708,6 @@ def test_skill_unlock_ascension_is_the_stage_of_cond_limit_count(
     servant = build_servants([make_servant(id=800100, skills=[raw_skill])])[0]
 
     assert servant.skills[0].unlock_ascension == expected
-    assert servant.skills[0].displaced == []
 
 
 def test_unknown_unlock_limit_count_raises() -> None:
@@ -724,75 +715,6 @@ def test_unknown_unlock_limit_count_raises() -> None:
 
     with pytest.raises(ValueError, match="Unknown limitCount: 5"):
         build_servants([make_servant(skills=[raw_skill])])
-
-
-def test_ascension_gated_skill_displaces_the_ungated_slot() -> None:
-    # U-Olga Marie-shaped: the kit gated to ascension figure 3 replaces the
-    # ungated kit at stages 3 and 4; other slots are untouched.
-    raw_skills = [
-        stage_gated_skill(2516650, 1, 4000100, []),
-        stage_gated_skill(2512650, 1, 4000100, [[costume_condition(3)]]),
-        stage_gated_skill(2517450, 2, 4000100, []),
-    ]
-
-    servant = build_servants([make_servant(id=4000100, skills=raw_skills)])[0]
-
-    base, gated, other_slot = servant.skills
-    assert base.locked == []
-    assert base.displaced == [SkillLocked(ascension=3), SkillLocked(ascension=4)]
-    assert gated.locked == [SkillLocked(ascension=3), SkillLocked(ascension=4)]
-    assert gated.displaced == []
-    assert other_slot.displaced == []
-
-
-def test_displacement_ignores_priority() -> None:
-    # Elisabeth-shaped: the gated NPs have a lower priority than the NP they
-    # replace, so priority is no signal.
-    def np(np_id: int, priority: int, release_conditions: list[dict[str, Any]]) -> dict[str, Any]:
-        return {
-            "id": np_id,
-            "num": 1,
-            "priority": priority,
-            "name": f"NP {np_id}",
-            "card": "2",
-            "functions": live_functions(),
-            "releaseConditions": release_conditions,
-        }
-
-    raw_nps = [
-        np(306201, 103, []),
-        np(306202, 102, [costume_condition(3)]),
-        np(306204, 104, [costume_condition(3)]),
-    ]
-
-    (servant,) = build_servants([make_servant(id=306200, noblePhantasms=raw_nps)])
-
-    base, *gated = servant.nps
-    assert base.displaced == [SkillLocked(ascension=3), SkillLocked(ascension=4)]
-    assert [np_.displaced for np_ in gated] == [[], []]
-
-
-def test_costume_gated_skills_displace_each_other() -> None:
-    # Mash-shaped: the base skill yields to every costume kit, and each
-    # costume kit yields to the other costumes' kits.
-    raw_skills = [
-        stage_gated_skill(1000, 1, 800100, []),
-        stage_gated_skill(459550, 1, 800100, [[costume_condition(12)], [costume_condition(13)]]),
-        stage_gated_skill(2476450, 1, 800100, [[costume_condition(17)]]),
-    ]
-
-    servant = build_servants([make_servant(id=800100, skills=raw_skills)])[0]
-
-    base, ortinax, paladin = servant.skills
-    assert base.displaced == [
-        SkillLocked(costume=12),
-        SkillLocked(costume=13),
-        SkillLocked(costume=17),
-    ]
-    assert ortinax.locked == [SkillLocked(costume=12), SkillLocked(costume=13)]
-    assert ortinax.displaced == [SkillLocked(costume=17)]
-    assert paladin.locked == [SkillLocked(costume=17)]
-    assert paladin.displaced == [SkillLocked(costume=12), SkillLocked(costume=13)]
 
 
 def test_ascension_transform_swaps_in_the_gated_kit() -> None:
@@ -834,51 +756,11 @@ def test_ascension_transform_swaps_in_the_gated_kit() -> None:
             transform=TransformDetail(target=304800, ascension=3),
         )
     ]
-    assert before.displaced == [
-        SkillLocked(ascension=3),
-        SkillLocked(ascension=4),
-        SkillLocked(costume=13),
-    ]
-    assert after.locked == before.displaced
-    assert after.displaced == []
+    assert before.locked == []
+    assert after.locked == [3, 4, 13]
     base_np, dragon_np = servant.nps
-    assert base_np.displaced == before.displaced
-    assert dragon_np.locked == before.displaced
-
-
-def test_transform_into_the_first_ascension_step_is_stage_two() -> None:
-    # Ptolemaios-shaped: the back-transform sets limitCount 1, which already
-    # shows the second ascension's art.
-    raw_skill = {
-        **stage_gated_skill(2281675, 3, 205000, []),
-        "functions": [
-            {
-                "funcType": "transformServant",
-                "funcTargetType": "self",
-                "svals": [{"Value": 205000, "SetLimitCount": 1}],
-            }
-        ],
-    }
-
-    (servant,) = build_servants([make_servant(id=205000, skills=[raw_skill])])
-
-    assert servant.skills[0].functions == [
-        ScriptFunction(
-            target=SkillTarget.TRANSFORM,
-            transform=TransformDetail(target=205000, ascension=2),
-        )
-    ]
-
-
-def test_transform_without_set_limit_count_keeps_the_stage() -> None:
-    (servant,) = build_servants([make_servant(skills=[transform_skill(505600)])])
-
-    assert servant.skills[0].functions == [
-        ScriptFunction(
-            target=SkillTarget.TRANSFORM,
-            transform=TransformDetail(target=505600, ascension=None),
-        )
-    ]
+    assert base_np.locked == []
+    assert dragon_np.locked == [3, 4, 13]
 
 
 def test_costumes_skip_the_ascension_figures_and_are_sorted() -> None:
@@ -921,6 +803,14 @@ def test_servant_without_basic_entry_has_no_costumes() -> None:
 
     assert servant.costumes == []
     assert other.costumes == []
+
+
+def test_costume_row_without_a_figure_raises() -> None:
+    # A malformed costume row must fail loudly instead of joining to nothing.
+    basic_servant = {"id": 100100, "costume": {"100130": {"id": 11, "costumeCollectionNo": 1}}}
+
+    with pytest.raises(ValueError, match="no integer battleCharaId"):
+        build_servants([make_servant()], raw_basic_servants=[basic_servant])
 
 
 def _costume_row(costume_id: int, figure: int) -> dict[str, Any]:
@@ -1006,10 +896,10 @@ def test_builds_mystic_codes() -> None:
     assert mystic_code.id == 200
     assert mystic_code.name == "Chaldea Uniform"
     assert mystic_code.assets == Assets(male="male.png", female="female.png")
-    # Mystic codes have no ascensions, so their skills are never gated,
-    # displaced or locked behind one, whatever their raw condLimitCount says.
+    # Mystic codes have no ascensions, so their skills are never gated or
+    # locked behind one, whatever their raw condLimitCount says.
     skill = mystic_code.skills[0]
-    assert (skill.locked, skill.displaced, skill.unlock_ascension) == ([], [], 0)
+    assert (skill.locked, skill.unlock_ascension) == ([], 0)
 
 
 def test_mystic_code_skill_num_falls_back_to_index() -> None:

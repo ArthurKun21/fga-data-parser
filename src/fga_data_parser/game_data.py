@@ -10,7 +10,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from .servant import COSTUME_ID_MIN
+from .skill import COSTUME_ID_MIN
 from .utils import read_data
 
 logger = logging.getLogger(__name__)

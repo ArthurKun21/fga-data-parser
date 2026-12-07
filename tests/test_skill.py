@@ -8,7 +8,6 @@ from fga_data_parser.skill import (
     NoblePhantasm3Update,
     ScriptFunction,
     Skill,
-    SkillLocked,
     TransformDetail,
 )
 
@@ -18,7 +17,7 @@ def create_skill(
     cooldown: list[int] | None = None,
     scripts: dict[str, Any] | None = None,
     functions: list[dict[str, Any]] | None = None,
-    locked: list[SkillLocked] | None = None,
+    locked: list[int] | None = None,
     unlock_ascension: int = 0,
 ) -> Skill:
     return Skill.create(
@@ -83,9 +82,9 @@ def test_defaults_to_target_all_and_max_cooldown() -> None:
 
 
 def test_locked_gates_are_carried_through() -> None:
-    skill = create_skill(locked=[SkillLocked(costume=12), SkillLocked(ascension=3)])
+    skill = create_skill(locked=[12, 3])
 
-    assert skill.locked == [SkillLocked(costume=12), SkillLocked(ascension=3)]
+    assert skill.locked == [12, 3]
 
 
 def test_unlock_ascension_is_carried_through() -> None:

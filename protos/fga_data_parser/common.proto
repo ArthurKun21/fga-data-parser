@@ -63,13 +63,12 @@ message noblePhantasm3Update {
 message TransformDetail {
   // This is the id for the servant being transformed. (svals/<N>/Value)
   int32 target = 1;
-  // This is the ascension (1-4, the key of the ascension asset maps) for the
-  // servant being transformed. (svals/<N>/SetLimitCount, a limitCount 0-4
-  // converted to its ascension stage)
-  // This is going to be used when the target is equal to the current servant's id.
-  // meaning it would transform into different ascension of the same servant.
-  // Unset when the servant keeps its current stage: no SetLimitCount, or
-  // UseUserSpecifiedLimitCount is 1.
+  // The ascension stage (1-4, the key of the ascension asset maps) the servant
+  // is transformed into. (svals/<N>/SetLimitCount, a limitCount 0-4 converted
+  // to its ascension stage) Only meaningful when the target is equal to the
+  // current servant's id: it would transform into a different ascension of the
+  // same servant. Unset when the servant keeps its current stage: no
+  // SetLimitCount, or UseUserSpecifiedLimitCount is 1.
   optional int32 ascension = 2;
 }
 
@@ -97,16 +96,6 @@ message ScriptFunction {
   optional TransformDetail transform = 6;
 }
 
-// One stage of the servant, taken from skillSvts/npSvts releaseConditions of
-// condType "equipWithTargetCostume". Exactly one side is set; 0 = unset.
-message SkillLocked {
-  // Costume id of the costume stage (11+), an entry of Servant.costumes.
-  int32 costume = 1;
-  // Ascension stage 1-4 (first to fourth ascension), the key of the servant's
-  // ascension asset maps.
-  int32 ascension = 2;
-}
-
 // One skill built from an Atlas skill object (the "skills" entries embedded
 // in the nice_servant / nice_mystic_code exports carry the full nice_skill
 // shape, including "script" and "functions").
@@ -129,24 +118,23 @@ message Skill {
   // "functions" (everything else); see ScriptFunction for the per-entry
   // sources and execution order.
   repeated ScriptFunction functions = 7;
-  // A skill is part of the skill set at a stage when
-  //   unlock_ascension <= ascension
-  //   && (locked is empty || stage is in locked)
-  //   && stage is not in displaced
-  // The stage is an ascension 1-4 (the key of the servant's ascension asset
-  // maps), the costume id (11+) while a costume is equipped, or
-  // transform.ascension after an ascension change. The ascension is the
-  // servant's real one.
+  // Stages the skill only exists in, from skillSvts releaseConditions of
+  // condType "equipWithTargetCostume"; empty = every form. A stage is an
+  // ascension 1-4 (the key of the servant's ascension asset maps) or a costume
+  // id (11+, an entry of Servant.costumes). An ascension gate of 3 covers both
+  // stages 3 and 4. Other release condition types (questClear etc.) are not
+  // captured.
   //
-  // Stage gates from skillSvts releaseConditions of condType
-  // "equipWithTargetCostume"; the skill only exists in these stages, empty =
-  // every form. An ascension gate of 3 covers both stages 3 and 4. Other
-  // release condition types (questClear etc.) are not captured.
-  repeated SkillLocked locked = 8;
-  // Stages where a gated skill of the same slot takes over, so this skill is
-  // not part of the skill set there; empty = never displaced (U-Olga Marie's
-  // first kit at ascension 3 and 4, Mash's base kit in Ortinax).
-  repeated SkillLocked displaced = 9;
+  // A skill is part of the skill set at a stage when
+  //   unlock_ascension <= ascension && (locked is empty || stage in locked)
+  // The stage is the ascension 1-4, the costume id (11+) while a costume is
+  // equipped, or transform.ascension after an ascension change; the ascension
+  // is the servant's real one. In a slot ("num"), at a stage where a gated
+  // skill applies, the gated skills replace the ones not gated to that stage
+  // (U-Olga Marie's kit swap at ascension 3, Mash's base kit in Ortinax), so a
+  // consumer also tests the sibling skills' locked lists.
+  repeated int32 locked = 8;
+  reserved 9;  // was the derived `displaced` list
   // Ascension (1-4) the servant must have reached to unlock the skill: 1, 2
   // and 3 for slots 1, 2 and 3. Stage 2 covers two limitCounts, so a skill
   // needing the later one (Mash's third skill) reads as unlocked from stage 2.
