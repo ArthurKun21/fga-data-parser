@@ -261,19 +261,15 @@ stage:
   as `unlock_ascension`.
 - **Gates** — the `locked` stages above: the entry only exists there.
 - **Displacement** — in a slot, at a stage where a gated entry applies, the gated
-  entries replace the ones not gated to that stage. Emitted as `displaced`: the
-  stages the other gated entries of the slot are gated to, minus the entry's
-  own; `[]` = never displaced.
+  entries replace the ones not gated to that stage (U-Olga Marie's kit swap at
+  ascension 3, Mash's base kit in Ortinax). It is a pure function of the sibling
+  entries' `locked` lists grouped by `num`, so the parser does not emit it: a
+  consumer derives it from the data it already has.
 
 So a skill is part of the skill set at a stage when
-`unlock_ascension <= ascension && (locked == [] || stage in locked) &&
-stage not in displaced`. NPs carry the same `locked`/`displaced` pair and no
-unlock (NPs have no `condLimitCount`).
-
-A costume stage maps to an ascension through `costumes[id].ascension` when it is
-set — the stage the game shows that costume at (e.g. Melusine's 赤熱偏位 is
-stage 3). It is descriptive: `unlock_ascension` is still compared with the
-servant's real ascension, and the gates still decide the kit.
+`unlock_ascension <= ascension && (locked == [] || stage in locked)` and no
+other entry of the slot is gated to that stage. NPs carry the same `locked`
+list and no unlock (NPs have no `condLimitCount`).
 
 Displacement is decided by gating, not by `priority`: Elisabeth's gated NPs
 (306202, 306204) have a lower priority than the 306201 they replace. `priority`
@@ -293,9 +289,9 @@ What the rule produces in JP data:
 | | costumes 17, 19, 20 | Paladin kit (2476450, 2550, 133550) |
 
 Transforms resolve on the same fields: an ascension change (Melusine's 888550
-transforms into her own id at 3) lands on a stage where the gated kit has
-displaced the old one, and a form change simply uses the target servant's own
-skills and NPs. Ptolemaios' 2281675 transforms back into stage 2. The stage is
+transforms into her own id at 3) lands on a stage where the gated kit replaces
+the old one, and a form change simply uses the target servant's own skills and
+NPs. Ptolemaios' 2281675 transforms back into stage 2. The stage is
 also the key of the servant's `ascension` asset maps, and of `target`'s after a
 form change, so the same number picks the art.
 
@@ -394,25 +390,24 @@ for the same reason.
   and copies the sprite key `"3"` under `"4"` on `commands`/`status`. Costume
   asset maps keep their figure-id keys and join through `costumes` (user
   decision).
-- **`locked` on skills and NPs is a repeated `SkillLocked` message, not a flat
-  int list or bool**: the game reuses the `equipWithTargetCostume` condType for
-  plain ascension-form gates (Ptolemaîos, Elisabeth, U-Olga Marie), so each gate
-  records which side it belongs to (`costume` for stages 11+, `ascension` for
-  1–4; the other side is 0/unset — the user-authored proto shape). Ascension
-  gates are expanded to concrete stages (figure 3 → 3 and 4), so 0 is never a
-  real stage and stays free to mean unset.
-- **`displaced` is a second `SkillLocked` list instead of `locked` semantics**:
-  `locked` stays a positive list (the entry only exists there), `displaced` the
-  negative one (a gated entry of the same slot takes over there). With
-  `unlock_ascension` a consumer only tests membership per stage and never
-  reimplements the displacement rule (user decision).
+- **Ascension gates are expanded to concrete stages**: the game reuses the
+  `equipWithTargetCostume` condType for plain ascension-form gates (Ptolemaîos,
+  Elisabeth, U-Olga Marie), and figure 3 is shown at stages 3 and 4, so a gate
+  of 3 is emitted as both. 0 is never a real stage.
+- **`locked` is a flat `repeated int32` of stages, not a message per gate**:
+  the stage number space is already partitioned (`COSTUME_ID_MIN`), 0 is never
+  a real stage, and a consumer only tests membership, so a `{costume, ascension}`
+  message would add nothing.
+- **`displaced` is not emitted**: it is a pure function of the siblings'
+  `locked` lists grouped by `num`, so a consumer derives it instead of getting
+  duplicated data.
 - **`Costume` is a Servant-level list (`costumes`)**: many skills share one
   costume stage, and the id ↔ battleCharaId map only exists in
   `basic_servant.json`, which the CLI therefore downloads (user decision).
   `Costume.ascension` (optional, 1–4) carries the stage the costume's
   appearance is tied to, read from the JP game master data; unset means the
-  costume works at any ascension. It is descriptive data: the `locked`/
-  `displaced` gates still decide which skills and NPs exist.
+  costume works at any ascension. It is descriptive data: the `locked` gates
+  still decide which skills and NPs exist.
 - **NPs carry Atlas' resolved `detail`** (level-dependent values already
   filled in; the raw `unmodifiedDetail` keeps the `[{0}]` placeholders and is
   not emitted), mirroring the skill field.
@@ -436,9 +431,13 @@ for the same reason.
 - Enums are strict: an unknown Atlas value raises instead of passing through.
   When that happens, add the member (and a test), do not loosen the parsing.
   The ascension figure of a stage gate is strict the same way: 3 is the only
-  verified one. So is a raw limitCount outside 0–4 (`ascension_stage`), a
-  costume ascension base outside 1–4, one that points at an unknown costume,
-  and a costume chain that loops.
+  verified one, and so is a raw limitCount outside 0–4 (`ascension_stage`). A
+  new raw value therefore fails the whole run, including the daily
+  release: extend the mapping in `_ASCENSION_GATE_STAGES` instead of loosening
+  it. So is a costume ascension base outside 1–4, one that points at an unknown
+  costume, and a costume chain that loops. A malformed `basic_servant` costume
+  row (no integer `id`, `battleCharaId` or `costumeCollectionNo`) raises the
+  same way.
 - The game-data checkout is required: a missing
   `fgo-game-data/master/mstSvtCostume.json` raises with the clone command
   instead of silently emitting a fieldless output. A costume the JP master does

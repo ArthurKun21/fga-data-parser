@@ -1,7 +1,7 @@
 # Servant ascension, costumes and transforms — findings and references
 
 Evidence behind the ascension-stage skill data (`Skill.unlock_ascension`,
-`locked`, `displaced`, `TransformDetail.ascension`) and its coordination with
+`locked`, `TransformDetail.ascension`) and its coordination with
 the asset maps. [fga_data_parser.md](./fga_data_parser.md) explains the output;
 this file keeps where each fact comes from, the data it was checked against and
 the edge cases. When the data moves, re-check it with the queries in the last
@@ -40,10 +40,10 @@ commit:
   (`costumes[].battle_chara_id`), which is the bridge.
 - **Lookup:** stage → `assets.<group>.ascension[str(stage)]`; costume id →
   `costumes[id].battle_chara_id` → `assets.<group>.costume[str(figure)]`.
-- **Code:** `ASCENSION_STAGE_BY_LIMIT_COUNT` and `ascension_stage()` in
-  `src/fga_data_parser/skill.py`; `COSTUME_ID_MIN`, `_ASCENSION_GATE_STAGES`,
-  `_parse_skills`, `_equip_costume_locks`, `_gate_stages`, `_apply_displacements`,
-  `_build_costumes`, `_resolve_costume_ascension` and `_build_servant_assets` in
+- **Code:** `ASCENSION_STAGE_BY_LIMIT_COUNT`, `ascension_stage()` and
+  `COSTUME_ID_MIN` in `src/fga_data_parser/skill.py`; `_ASCENSION_GATE_STAGES`,
+  `_parse_skills`, `_equip_costume_locks`, `_gate_stages`, `_build_costumes`,
+  `_resolve_costume_ascension` and `_build_servant_assets` in
   `src/fga_data_parser/pipeline.py`; `load_costume_bases` in
   `src/fga_data_parser/game_data.py`.
 
@@ -339,7 +339,7 @@ Each item says what happens in the data and how the parser treats it.
    not modelled.
 8. **Mash is the densest case:** 72 skill gate conditions over every row,
    `type: "heroine"`, no `ascensionMaterials`, and NP 800108 has `num: 8`
-   (its own slot in the displacement pass). Her costume 18 gates only 744450,
+   (its own slot). Her costume 18 gates only 744450,
    so slot 1 has a single skill there, where Chaldea's table shows two. Slot 2
    is 2550 at costumes 17 and 20 but 970660 at 19. Costumes 11, 14 and 15 have
    no gates and use the base kit.
@@ -507,7 +507,7 @@ when every ascension stage has a face):
 ```sh
 jq -c '[.[] | .assets.commands.ascension["4"] == .assets.commands.ascension["3"]] | all' $S
 jq -c '[.[] | . as $s
-  | (.skills[] + .nps[]) | (.locked[]?, .displaced[]?) | select(.ascension != null) | .ascension as $a
+  | (.skills[] + .nps[]) | .locked[] | select(. < 11) as $a
   | select($s.assets.faces.ascension[$a|tostring] == null) | {svt: $s.id, stage: $a}] | length' $S
 ```
 
@@ -515,6 +515,14 @@ Chaldea's hide table:
 
 ```sh
 jq -c '.svtLimitHides' chaldea-data/dist/constData.json
+```
+
+Costume stages that appear in a gate, against the `costumes` rows:
+
+```sh
+jq -c '[.[] | . as $s | (.skills[] + .nps[]) | .locked[] | select(. >= 11)
+  | {svt: $s.id, costume: ., known: (($s.costumes | map(.id) | index(.)) != null)}]
+  | group_by([.svt, .costume, .known]) | map({svt: .[0].svt, costume: .[0].costume, known: .[0].known})' $S
 ```
 
 Costume ascension bases in the JP game data (values 1, 2, 3 and one costume id)
