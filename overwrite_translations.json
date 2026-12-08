@@ -780,8 +780,7 @@
       "kr": "번쩍번쩍 지라시 스시의 획득 개수 UP"
     },
     "どのガッツ効果を得るか選択してください": {
-      "na": "Select which Guts effect to receive",
-      "kr": "어떤 근성 효과를 얻을지 선택해 주세요"
+      "na": "Select which Guts effect to receive"
     },
     "なだめの香り": {
       "tw": "撫慰之香",
@@ -1044,16 +1043,13 @@
       "kr": "카성의 계승자 EX"
     },
     "ガッツ1回復": {
-      "na": "Guts (restore 1)",
-      "kr": "근성 1 회복"
+      "na": "Guts (restore 1)"
     },
     "ガッツ50%回復": {
-      "na": "Guts (restore 50%)",
-      "kr": "근성 50% 회복"
+      "na": "Guts (restore 50%)"
     },
     "ガッツなし": {
-      "na": "No Guts",
-      "kr": "근성 없음"
+      "na": "No Guts"
     },
     "ガン・ディーラー": {
       "tw": "軍火經銷商",
@@ -3696,7 +3692,6 @@
       "kr": "무적의 검 A+"
     },
     "無間冤罪地獄からの脱出": {
-      "cn": "逃离无间冤罪地狱",
       "tw": "逃出無間冤罪地獄",
       "na": "Escape from the Hell of False Accusations",
       "kr": "무간원죄지옥에서의 탈출"
@@ -4471,8 +4466,7 @@
     },
     "自身に毎ターン徐々にQuickカード性能がアップする効果を付与(5ターン)＆毎ターン徐々にArtsカード性能がアップする効果を付与(5ターン)▲＆NPを増やす▲＆自身にガッツ状態を付与(1回・6ターン・HP50%回復・他のガッツ状態と重複可能)またはガッツ状態を付与(1回・6ターン・HP1回復・他のガッツ状態と重複可能)またはガッツ状態を付与しない【効果を選択】▲▲＆5ターン後に戦闘不能【デメリット】": {
       "tw": "賦予自身每回合Quick指令卡性能逐漸提升效果(5回合)＆賦予自身每回合Arts指令卡性能逐漸提升效果(5回合)▲＆NP增加▲＆賦予自身毅力狀態(1次．6回合．HP恢復50%．可與其他毅力狀態重複)或賦予毅力狀態(1次．6回合．HP恢復1．可與其他毅力狀態重複)或不賦予毅力狀態【選擇效果】▲▲＆5回合後無法戰鬥【負面效果】",
-      "na": "Gradually increase your Quick Card effectiveness each turn (5 turns) & gradually increase your Arts Card effectiveness each turn (5 turns) ▲ & increase NP Gauge ▲ & apply Guts (1 time, 6 turns, restore 50% HP, stackable with other Guts) or apply Guts (1 time, 6 turns, restore 1 HP, stackable with other Guts) or do not apply Guts [Select Effect] ▲▲ & Incapacitate after 5 turns [Demerit] for yourself",
-      "kr": "자신에게 매 턴 서서히 퀵 카드 성능이 UP하는 효과를 부여(5턴)&자신에게 매 턴 서서히 아츠 카드 성능이 UP하는 효과를 부여(5턴)▲&NP 증가▲&자신에게 근성 상태 부여(1회・6턴・HP 50% 회복・다른 근성 상태와 중복 가능) 또는 근성 상태 부여(1회・6턴・HP 1 회복・다른 근성 상태와 중복 가능) 또는 근성 상태를 부여하지 않는다【효과를 선택】▲▲&5턴 후에 전투 불가【단점】"
+      "na": "Gradually increase your Quick Card effectiveness each turn (5 turns) & gradually increase your Arts Card effectiveness each turn (5 turns) ▲ & increase NP Gauge ▲ & apply Guts (1 time, 6 turns, restore 50% HP, stackable with other Guts) or apply Guts (1 time, 6 turns, restore 1 HP, stackable with other Guts) or do not apply Guts [Select Effect] ▲▲ & Incapacitate after 5 turns [Demerit] for yourself"
     },
     "自身に無敵状態(2回)を付与＆Artsカード性能を10%アップ＆Busterカード性能を10%アップ[最大解放]": {
       "na": "Apply Invincible (2 times) & increase Arts Card effectiveness by 10% & Buster Card effectiveness by 10% for yourself [MAX]",
