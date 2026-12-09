@@ -23,5 +23,4 @@ wheels/
 .zcodeignore
 
 chaldea-data/**
-
 fgo-game-data/**
