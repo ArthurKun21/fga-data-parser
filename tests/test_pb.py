@@ -16,6 +16,7 @@ from fga_data_parser.pb import (
 from fga_data_parser.servant import (
     AppendPassive,
     AppendPassiveSkill,
+    Costume,
     NoblePhantasm,
     Servant,
     ServantAssetGroup,
@@ -26,7 +27,6 @@ from fga_data_parser.skill import (
     NoblePhantasm3Update,
     ScriptFunction,
     Skill,
-    SkillLocked,
     TransformDetail,
 )
 
@@ -57,7 +57,8 @@ def make_skill() -> Skill:
                 transform=TransformDetail(target=100100, ascension=2),
             ),
         ],
-        locked=[SkillLocked(costume=12), SkillLocked(costume=13)],
+        locked=[12, 13],
+        unlock_ascension=3,
     )
 
 
@@ -89,7 +90,7 @@ def make_servant() -> Servant:
                 name="Excalibur",
                 detail="Deal heavy damage to all enemies.",
                 card_type=CardType.BUSTER,
-                locked=[SkillLocked(costume=17), SkillLocked(costume=19)],
+                locked=[17, 19],
             )
         ],
         skills=[make_skill()],
@@ -107,6 +108,21 @@ def make_servant() -> Servant:
             )
         ],
         alternate_forms_id=[600710],
+        costumes=[
+            Costume(
+                id=12,
+                battle_chara_id=800140,
+                short_name="オルテナウス",
+                costume_collection_no=8,
+                ascension=3,
+            ),
+            Costume(
+                id=13,
+                battle_chara_id=800150,
+                short_name="オルテナウス改修型",
+                costume_collection_no=9,
+            ),
+        ],
     )
 
 
@@ -133,13 +149,22 @@ def test_servant_round_trip() -> None:
     assert (np.id, np.num, np.name) == (100101, 1, "Excalibur")
     assert np.detail == "Deal heavy damage to all enemies."
     assert np.card_type == common_pb2.CardType.BUSTER
-    # The unset side of a gate round-trips as the proto default 0.
-    assert [(lock.costume, lock.ascension) for lock in np.locked] == [(17, 0), (19, 0)]
+    assert list(np.locked) == [17, 19]
+
+    costume = servant.costumes[0]
+    assert (costume.id, costume.battle_chara_id) == (12, 800140)
+    assert costume.short_name == "オルテナウス"
+    assert costume.costume_collection_no == 8
+    # Unset and set ascension bases must stay distinguishable.
+    assert costume.HasField("ascension")
+    assert costume.ascension == 3
+    assert not servant.costumes[1].HasField("ascension")
 
     skill = servant.skills[0]
     assert skill.id == 1
     assert skill.cooldown == 7
-    assert [(lock.costume, lock.ascension) for lock in skill.locked] == [(12, 0), (13, 0)]
+    assert list(skill.locked) == [12, 13]
+    assert skill.unlock_ascension == 3
     assert [function.target for function in skill.functions] == [
         common_pb2.SkillTarget.CHOICE_2,
         common_pb2.SkillTarget.TARGET_ONE,
@@ -160,6 +185,7 @@ def test_servant_round_trip() -> None:
         "Buster",
     )
     transform = skill.functions[3].transform
+    assert transform.HasField("ascension")
     assert (transform.target, transform.ascension) == (100100, 2)
     assert skill.functions[3].HasField("act_select_index")
     assert skill.functions[3].act_select_index == 1
@@ -168,6 +194,33 @@ def test_servant_round_trip() -> None:
     assert append_passive.num == 1
     assert append_passive.skill.id == 3001000
     assert append_passive.skill.original_name == "Append Skill"
+
+
+def test_transform_without_ascension_leaves_it_unset() -> None:
+    # A transform that keeps the servant's stage must stay distinguishable
+    # from a transform into ascension 0.
+    servant = make_servant()
+    servant.skills = [
+        Skill(
+            id=888550,
+            num=3,
+            name="レイ・ホライゾン A",
+            detail="Detail.",
+            icon="icon.png",
+            cooldown=8,
+            functions=[
+                ScriptFunction(
+                    target=SkillTarget.TRANSFORM, transform=TransformDetail(target=304800)
+                )
+            ],
+        )
+    ]
+
+    parsed = servant_pb2.ServantList.FromString(servants_to_bytes([servant]))
+
+    transform = parsed.servants[0].skills[0].functions[0].transform
+    assert transform.target == 304800
+    assert not transform.HasField("ascension")
 
 
 def test_transform_without_payload_is_unset() -> None:
@@ -225,7 +278,7 @@ def test_noble_phantasm_targets_round_trip() -> None:
             detail="詳細。",
             card_type=CardType.ARTS,
             targets=[NoblePhantasmTarget.NOBLE_PHANTASM_TARGET_TRANSFORM],
-            locked=[SkillLocked(ascension=3), SkillLocked(costume=13)],
+            locked=[3, 13],
         ),
     ]
 
@@ -237,10 +290,7 @@ def test_noble_phantasm_targets_round_trip() -> None:
     assert list(transforming.targets) == [
         servant_pb2.NoblePhantasmTarget.NOBLE_PHANTASM_TARGET_TRANSFORM
     ]
-    assert [(lock.costume, lock.ascension) for lock in transforming.locked] == [
-        (0, 3),
-        (13, 0),
-    ]
+    assert list(transforming.locked) == [3, 13]
 
 
 def test_craft_essence_round_trip() -> None:

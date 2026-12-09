@@ -63,10 +63,13 @@ message noblePhantasm3Update {
 message TransformDetail {
   // This is the id for the servant being transformed. (svals/<N>/Value)
   int32 target = 1;
-  // This is the ascension for the servant being transformed. (svals/<N>/SetLimitCount)
-  // This is going to be used when the target is equal to the current servant's id.
-  // meaning it would transform into different ascension of the same servant.
-  int32 ascension = 2;
+  // The ascension stage (1-4, the key of the ascension asset maps) the servant
+  // is transformed into. (svals/<N>/SetLimitCount, a limitCount 0-4 converted
+  // to its ascension stage) Only meaningful when the target is equal to the
+  // current servant's id: it would transform into a different ascension of the
+  // same servant. Unset when the servant keeps its current stage: no
+  // SetLimitCount, or UseUserSpecifiedLimitCount is 1.
+  optional int32 ascension = 2;
 }
 
 // One targeting action, in execution order: the choice entry (built from the
@@ -93,16 +96,6 @@ message ScriptFunction {
   optional TransformDetail transform = 6;
 }
 
-// One stage gate taken from skillSvts/npSvts releaseConditions of condType
-// "equipWithTargetCostume": the entry only exists while the servant is in
-// this limitCount stage. Exactly one side is set; 0 = unset.
-message SkillLocked {
-  // limitCount of the costume stage (11+) this entry is gated to.
-  int32 costume = 1;
-  // limitCount of the ascension stage (0-4) this entry is gated to.
-  int32 ascension = 2;
-}
-
 // One skill built from an Atlas skill object (the "skills" entries embedded
 // in the nice_servant / nice_mystic_code exports carry the full nice_skill
 // shape, including "script" and "functions").
@@ -125,10 +118,28 @@ message Skill {
   // "functions" (everything else); see ScriptFunction for the per-entry
   // sources and execution order.
   repeated ScriptFunction functions = 7;
-  // Stage gates from skillSvts releaseConditions of condType
-  // "equipWithTargetCostume"; empty = available in every form. Other release
-  // condition types (questClear etc.) are not captured.
-  repeated SkillLocked locked = 8;
+  // Stages the skill only exists in, from skillSvts releaseConditions of
+  // condType "equipWithTargetCostume"; empty = every form. A stage is an
+  // ascension 1-4 (the key of the servant's ascension asset maps) or a costume
+  // id (11+, an entry of Servant.costumes). An ascension gate of 3 covers both
+  // stages 3 and 4. Other release condition types (questClear etc.) are not
+  // captured.
+  //
+  // A skill is part of the skill set at a stage when
+  //   unlock_ascension <= ascension && (locked is empty || stage in locked)
+  // The stage is the ascension 1-4, the costume id (11+) while a costume is
+  // equipped, or transform.ascension after an ascension change; the ascension
+  // is the servant's real one. In a slot ("num"), at a stage where a gated
+  // skill applies, the gated skills replace the ones not gated to that stage
+  // (U-Olga Marie's kit swap at ascension 3, Mash's base kit in Ortinax), so a
+  // consumer also tests the sibling skills' locked lists.
+  repeated int32 locked = 8;
+  reserved 9;  // was the derived `displaced` list
+  // Ascension (1-4) the servant must have reached to unlock the skill: 1, 2
+  // and 3 for slots 1, 2 and 3. Stage 2 covers two limitCounts, so a skill
+  // needing the later one (Mash's third skill) reads as unlocked from stage 2.
+  // 0 = no ascension requirement (mystic codes).
+  int32 unlock_ascension = 10;
 }
 
 // Card type of the noble Phantasm (Atlas "card" field; "1" arts, "2"

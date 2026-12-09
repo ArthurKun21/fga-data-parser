@@ -9,12 +9,17 @@ Two CLIs in one uv-managed Python package (src layout, Python >= 3.12):
 - `fga-data-parser` (`src/fga_data_parser`): downloads Fate/Grand Order data
   from the Atlas Academy API and converts it to dataclass models written as
   JSON + protobuf (`servant_data`, `mystic_code_data`, `craft_essence_data`).
+  It also reads a checkout of Atlas' game master data for fields the API
+  exports do not expose (costume ascension bases).
 - `fgo-translate` (`src/fgo_translate`): builds a flat JP-text -> translated-
   text table (JP/CN/TW/NA/KR) from the Chaldea app's public mappings, written
   as JSON + protobuf (`fgo_translate`).
 
 See `docs/fga_data_parser.md` and `docs/fgo_translate.md` for data-format
 knowledge, design decisions, and future ideas before changing behavior.
+The evidence behind the ascension data — Atlas fields, Chaldea source
+references, data snapshots and edge cases — is in `docs/servant_ascension.md`;
+re-check its listed queries when the data moves.
 
 ## Critical rules
 
@@ -23,6 +28,9 @@ knowledge, design decisions, and future ideas before changing behavior.
 - **Never commit `chaldea-data/`** — it is a gitignored runtime checkout of
   chaldea-center/chaldea-data, not part of this project. Do not lint or reformat
   files inside it.
+- **Never commit `fgo-game-data/`** either — a gitignored runtime checkout of
+  atlasacademy/fgo-game-data (JP branch) read by `fga-data-parser`; same rules
+  as `chaldea-data/`.
 - **Generated protobuf bindings are not committed** (`*_pb2.py`, `*_pb2.pyi`
   are gitignored). Run `uv run python scripts/generate_proto.py` after cloning
   and after ANY `.proto` change — tests import the generated modules and fail
@@ -41,9 +49,14 @@ uv run python scripts/generate_proto.py   # regenerate protobuf bindings (requir
 uv run pytest                        # run tests
 uv run ruff check .                  # lint
 uv run ruff format --check .         # format check
-uv run fga-data-parser               # run the parser (needs network unless cached)
+uv run fga-data-parser               # run the parser (needs network unless cached, plus fgo-game-data/)
 uv run fgo-translate                 # build translations (needs chaldea-data/ checkout)
 uv build --wheel                     # packaging check when build config changed
+
+# One-time checkout of the game master data the parser reads:
+git clone --depth 1 --branch JP --filter=blob:none --sparse \
+  https://git.atlasacademy.io/atlasacademy/fgo-game-data.git fgo-game-data
+git -C fgo-game-data sparse-checkout set --no-cone /master/mstSvtCostume.json
 ```
 
 Both CLIs write outputs to `--output-dir` (default cwd); `*.json` and `*.pb`
@@ -53,8 +66,8 @@ outputs are gitignored.
 
 - `src/fga_data_parser/` — models (`servant.py`, `mystic_code.py`,
   `craft_essence.py`, `skill.py`, `enums.py`), pure transforms (`pipeline.py`),
-  proto conversion (`pb.py`), CLI (`cli.py`, `__main__.py`), I/O (`utils.py`),
-  generated bindings (`*_pb2.py`).
+  game-data checkout reader (`game_data.py`), proto conversion (`pb.py`), CLI
+  (`cli.py`, `__main__.py`), I/O (`utils.py`), generated bindings (`*_pb2.py`).
 - `src/fgo_translate/` — same structure, smaller: `pipeline.py` (Chaldea
   table merge), `pb.py`, `cli.py`, `fgo_translate_pb2.py`.
 - `protos/fga_data_parser/*.proto`, `protos/translations/fgo_translate.proto`
@@ -65,6 +78,8 @@ outputs are gitignored.
 - `scripts/` — CI helpers (`generate_proto.py`, `release_tag.py`).
 - `docs/` — domain knowledge and future-work notes; update when adding
   data-format knowledge.
+- `chaldea-data/`, `fgo-game-data/` — gitignored runtime checkouts (never
+  commit, never lint).
 
 ## Conventions
 
@@ -78,7 +93,7 @@ outputs are gitignored.
 - Comments explain constraints and why, not what. Help strings and user-facing
   text stay concise.
 - ruff is the linter/formatter (config in `pyproject.toml`; generated
-  `*_pb2.py`/`*_pb2.pyi` and `chaldea-data` are excluded). Run
+  `*_pb2.py`/`*_pb2.pyi`, `chaldea-data` and `fgo-game-data` are excluded). Run
   `uv run ruff format .` before finishing.
 
 ## CI and releases
@@ -86,9 +101,9 @@ outputs are gitignored.
 - `.github/workflows/test.yml` — push/PR: `uv sync --locked`, generate proto
   code, `ruff check`, `ruff format --check`, `pytest`.
 - `.github/workflows/release.yml` — daily at 18:00 JST (`0 9 * * *` UTC) and
-  `workflow_dispatch`: checks out chaldea-data, parses, translates, and
-  publishes the four `.pb` files to a GitHub release tagged
-  `YYYYMMDD.<version>` (UTC date, version increments per day via
+  `workflow_dispatch`: checks out chaldea-data and the fgo-game-data JP branch,
+  parses, translates, and publishes the four `.pb` files to a GitHub release
+  tagged `YYYYMMDD.<version>` (UTC date, version increments per day via
   `scripts/release_tag.py`, which reads `RELEASE_REPOSITORY` and needs
   `GH_TOKEN` in its step env for `gh`). Action SHAs are pinned deliberately —
   keep them pinned.

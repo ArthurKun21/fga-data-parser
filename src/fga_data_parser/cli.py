@@ -6,6 +6,7 @@ from typing import Any
 
 from rich.logging import RichHandler
 
+from .game_data import load_costume_bases
 from .pb import craft_essences_to_bytes, mystic_codes_to_bytes, servants_to_bytes
 from .pipeline import build_craft_essences, build_mystic_codes, build_servants
 from .utils import download_data, read_data, write_bytes, write_data
@@ -15,6 +16,8 @@ logger = logging.getLogger(__name__)
 # All five game servers; JP first because it anchors the translation table.
 REGIONS = ("JP", "CN", "TW", "KR", "NA")
 SERVANT_URL = "https://api.atlasacademy.io/export/{region}/nice_servant.json"
+# The basic export is the only one that lists each servant's costumes.
+BASIC_SERVANT_URL = "https://api.atlasacademy.io/export/{region}/basic_servant.json"
 MYSTIC_CODE_URL = "https://api.atlasacademy.io/export/{region}/nice_mystic_code.json"
 CRAFT_ESSENCE_URL = "https://api.atlasacademy.io/export/{region}/nice_equip.json"
 
@@ -43,6 +46,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="directory for the cached raw data and generated files (default: current directory)",
     )
     parser.add_argument(
+        "--game-data",
+        type=Path,
+        default=Path.cwd() / "fgo-game-data",
+        help=(
+            "path to the JP branch checkout of atlasacademy/fgo-game-data, used for "
+            "costume ascension bases (default: ./fgo-game-data)"
+        ),
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="enable debug logging",
@@ -63,8 +75,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     setup_logging(verbose=args.verbose)
 
+    costume_bases = load_costume_bases(args.game_data)
+    logger.info("Loaded costume ascension bases for %d servants", len(costume_bases))
+
     for region in args.regions:
-        _parse_region(args.output_dir, region, force=args.force)
+        _parse_region(args.output_dir, region, force=args.force, costume_bases=costume_bases)
 
     return 0
 
@@ -88,10 +103,23 @@ def _write_proto(
     return pb_output
 
 
-def _parse_region(output_dir: Path, region: str, *, force: bool) -> None:
+def _parse_region(
+    output_dir: Path,
+    region: str,
+    *,
+    force: bool,
+    costume_bases: dict[int, dict[int, int | None]],
+) -> None:
     servant_file = _region_file(output_dir, "nice_servant", region)
     download_data(servant_file, SERVANT_URL.format(region=region), force=force)
-    servants = build_servants(read_data(servant_file), region=region)
+    basic_servant_file = _region_file(output_dir, "basic_servant", region)
+    download_data(basic_servant_file, BASIC_SERVANT_URL.format(region=region), force=force)
+    servants = build_servants(
+        read_data(servant_file),
+        region=region,
+        raw_basic_servants=read_data(basic_servant_file),
+        costume_bases=costume_bases,
+    )
     servant_output = _region_file(output_dir, "servant_data", region)
     write_data(servant_output, servants)
     servant_pb_output = _write_proto(servant_output, servants, servants_to_bytes, region=region)

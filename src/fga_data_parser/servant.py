@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 
 from .enums import CardType, NoblePhantasmTarget, ServantFlag
-from .skill import Skill, SkillLocked
+from .skill import Skill
 
 
 @dataclass
@@ -12,12 +12,16 @@ class NoblePhantasm:
     detail: str
     card_type: CardType
     targets: list[NoblePhantasmTarget] = field(default_factory=list)
-    # Stage gates (see SkillLocked); empty = available in every form.
-    locked: list[SkillLocked] = field(default_factory=list)
+    # Stages the NP only exists in: ascensions 1-4 or costume ids (11+); empty
+    # = available in every form.
+    locked: list[int] = field(default_factory=list)
 
 
 @dataclass
 class ServantAssetGroup:
+    # Image URLs of one aspect, keyed by stage: ascension by the ascension
+    # stages "1"-"4" (commands and status repeat "3" under "4"), costume by
+    # the costume's figure id (Costume.battle_chara_id).
     ascension: dict[str, str] = field(default_factory=dict)
     costume: dict[str, str] = field(default_factory=dict)
     transform_group: dict[str, str] = field(default_factory=dict)
@@ -48,6 +52,22 @@ class AppendPassive:
 
 
 @dataclass
+class Costume:
+    # id: the stage number (11+) that skill and NP gates refer to.
+    id: int
+    # Figure id: the key of the costume asset maps.
+    battle_chara_id: int
+    short_name: str
+    # Release number over all costumes; 0 for story-only variants a player can
+    # never equip.
+    costume_collection_no: int
+    # Ascension stage (1-4) the costume's appearance is tied to; None when the
+    # costume works at any ascension. A raw support base limit count that
+    # points at another costume id is resolved to that costume's stage.
+    ascension: int | None = None
+
+
+@dataclass
 class Servant:
     id: int
     collection_no: int
@@ -63,3 +83,5 @@ class Servant:
     # Servant ids this form swaps with (via transform skills or NPs); always
     # references both ways even when the raw data only transforms one way.
     alternate_forms_id: list[int] = field(default_factory=list)
+    # Sorted by id; the ascension figures are not listed.
+    costumes: list[Costume] = field(default_factory=list)

@@ -24,6 +24,7 @@ jobs:
         nice_mystic_code*.json
         nice_equip*.json
         nice_servant*.json
+        basic_servant*.json
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -33,6 +34,12 @@ jobs:
           repository: chaldea-center/chaldea-data
           path: chaldea-data
           fetch-depth: 1
+
+      - name: Check out FGO game data
+        run: |
+          git clone --depth 1 --branch JP --filter=blob:none --sparse \
+            https://git.atlasacademy.io/atlasacademy/fgo-game-data.git fgo-game-data
+          git -C fgo-game-data sparse-checkout set --no-cone /master/mstSvtCostume.json
 
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv sync --locked

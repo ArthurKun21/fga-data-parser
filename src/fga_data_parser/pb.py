@@ -8,12 +8,13 @@ from .mystic_code import MysticCode
 from .servant import (
     AppendPassive,
     AppendPassiveSkill,
+    Costume,
     NoblePhantasm,
     Servant,
     ServantAssetGroup,
     ServantAssets,
 )
-from .skill import ScriptFunction, Skill, SkillLocked
+from .skill import ScriptFunction, Skill
 
 
 def servants_to_bytes(servants: list[Servant]) -> bytes:
@@ -60,8 +61,21 @@ def _servant_message(servant: Servant) -> servant_pb2.Servant:
         append_passives=[
             _append_passive_message(append_passive) for append_passive in servant.append_passives
         ],
+        costumes=[_costume_message(costume) for costume in servant.costumes],
         alternate_forms_id=servant.alternate_forms_id,
     )
+
+
+def _costume_message(costume: Costume) -> servant_pb2.Costume:
+    message = servant_pb2.Costume(
+        id=costume.id,
+        battle_chara_id=costume.battle_chara_id,
+        short_name=costume.short_name,
+        costume_collection_no=costume.costume_collection_no,
+    )
+    if costume.ascension is not None:
+        message.ascension = costume.ascension
+    return message
 
 
 def _noble_phantasm_message(noble_phantasm: NoblePhantasm) -> servant_pb2.NoblePhantasm:
@@ -74,17 +88,8 @@ def _noble_phantasm_message(noble_phantasm: NoblePhantasm) -> servant_pb2.NobleP
         targets=[
             servant_pb2.NoblePhantasmTarget.Value(target.name) for target in noble_phantasm.targets
         ],
-        locked=[_skill_locked_message(lock) for lock in noble_phantasm.locked],
+        locked=noble_phantasm.locked,
     )
-
-
-def _skill_locked_message(lock: SkillLocked) -> common_pb2.SkillLocked:
-    message = common_pb2.SkillLocked()
-    if lock.costume is not None:
-        message.costume = lock.costume
-    if lock.ascension is not None:
-        message.ascension = lock.ascension
-    return message
 
 
 def _servant_assets_message(assets: ServantAssets) -> servant_pb2.ServantAssets:
@@ -133,7 +138,8 @@ def _skill_message(skill: Skill) -> common_pb2.Skill:
         icon=skill.icon,
         cooldown=skill.cooldown,
         functions=[_script_function_message(function) for function in skill.functions],
-        locked=[_skill_locked_message(lock) for lock in skill.locked],
+        locked=skill.locked,
+        unlock_ascension=skill.unlock_ascension,
     )
 
 
@@ -161,7 +167,8 @@ def _script_function_message(function: ScriptFunction) -> common_pb2.ScriptFunct
         message.np3.optionC = function.np3.option_c
     if function.transform is not None:
         message.transform.target = function.transform.target
-        message.transform.ascension = function.transform.ascension
+        if function.transform.ascension is not None:
+            message.transform.ascension = function.transform.ascension
     return message
 
 

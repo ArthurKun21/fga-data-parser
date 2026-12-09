@@ -20,19 +20,27 @@ message NoblePhantasm {
   string   name      = 3;
   CardType card_type = 4;
   repeated NoblePhantasmTarget targets = 5;
-  // Stage gates from releaseConditions / npSvts releaseConditions of condType
-  // "equipWithTargetCostume"; empty = available in every form. Other release
-  // condition types (questClear etc.) are not captured.
-  repeated SkillLocked locked = 6;
+  // Stages the NP only exists in, from releaseConditions / npSvts
+  // releaseConditions of condType "equipWithTargetCostume"; empty = every form.
+  // A stage is an ascension 1-4 or a costume id (11+); an ascension gate of 3
+  // is expanded to 3 and 4. Other release condition types (questClear etc.) are
+  // not captured. See Skill.locked for the availability rule.
+  repeated int32 locked = 6;
+  reserved 8;  // was the derived `displaced` list
   // Atlas "detail": the description with level-dependent values already
   // resolved (the "unmodifiedDetail" field keeps [{0}] placeholders).
   string   detail    = 7;
 }
 
-// Image URLs for one aspect of a servant, keyed by ascension, costume id, etc.
+// Image URLs for one aspect of a servant. The ascension maps are keyed by
+// stage, the same number the skill and NP gates use.
 message ServantAssetGroup {
+  // Keyed by ascension "1"-"4". commands and status ship one sprite for three
+  // stages, so "4" repeats the "3" image.
   map<string, string> ascension       = 1;
+  // Keyed by the costume's figure id (Costume.battle_chara_id), not its id.
   map<string, string> costume         = 2;
+  // Keyed like ascension; a hidden form's costume figure keeps its figure id.
   map<string, string> transform_group = 3;
 }
 
@@ -55,6 +63,24 @@ message AppendPassiveSkill {
 message AppendPassive {
   int32              num   = 1;
   AppendPassiveSkill skill = 2;
+}
+
+// One costume of a servant, from the "costume" map of the basic_servant export.
+message Costume {
+  // Costume id: the stage number (11+) that skill and NP gates refer to.
+  int32 id = 1;
+  // Figure id: the key of the costume asset maps.
+  int32 battle_chara_id = 2;
+  string short_name = 3;
+  // Release number over all costumes; 0 for story-only variants a player can
+  // never equip.
+  int32 costume_collection_no = 4;
+  // Ascension stage (1-4) this costume's appearance is tied to, from the
+  // support base limit count of the JP game data
+  // (mstSvtCostume.script.supportBaseLimitCount). Unset = the costume is not
+  // tied to an ascension. A value pointing at another costume id is resolved
+  // to that costume's stage.
+  optional int32 ascension = 5;
 }
 
 message Servant {
@@ -81,6 +107,8 @@ message Servant {
   repeated NoblePhantasm nps                = 9;
   repeated Skill         skills             = 10;
   repeated AppendPassive append_passives    = 11;
+  // Costumes sorted by id; the ascension figures are not listed.
+  repeated Costume        costumes           = 12;
 }
 
 // Root message of servant_data.pb.
