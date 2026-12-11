@@ -1,38 +1,35 @@
-from dataclasses import dataclass, field
+from pydantic import Field
 
 from .enums import CardType, NoblePhantasmTarget, ServantFlag
+from .models import Model
 from .skill import Skill, SkillLocked
 
 
-@dataclass
-class NoblePhantasm:
+class NoblePhantasm(Model):
     id: int
     num: int
     name: str
     detail: str
     card_type: CardType
-    targets: list[NoblePhantasmTarget] = field(default_factory=list)
+    targets: list[NoblePhantasmTarget] = Field(default_factory=list)
     # Stage gates (see SkillLocked); empty = available in every form.
-    locked: list[SkillLocked] = field(default_factory=list)
+    locked: list[SkillLocked] = Field(default_factory=list)
 
 
-@dataclass
-class ServantAssetGroup:
-    ascension: dict[str, str] = field(default_factory=dict)
-    costume: dict[str, str] = field(default_factory=dict)
-    transform_group: dict[str, str] = field(default_factory=dict)
+class ServantAssetGroup(Model):
+    ascension: dict[str, str] = Field(default_factory=dict)
+    costume: dict[str, str] = Field(default_factory=dict)
+    transform_group: dict[str, str] = Field(default_factory=dict)
 
 
-@dataclass
-class ServantAssets:
+class ServantAssets(Model):
     chara_graph: ServantAssetGroup
     faces: ServantAssetGroup
     commands: ServantAssetGroup
     status: ServantAssetGroup
 
 
-@dataclass
-class AppendPassiveSkill:
+class AppendPassiveSkill(Model):
     id: int
     num: int
     name: str
@@ -41,14 +38,12 @@ class AppendPassiveSkill:
     icon: str
 
 
-@dataclass
-class AppendPassive:
+class AppendPassive(Model):
     num: int
     skill: AppendPassiveSkill
 
 
-@dataclass
-class Servant:
+class Servant(Model):
     id: int
     collection_no: int
     name: str
@@ -62,4 +57,4 @@ class Servant:
     append_passives: list[AppendPassive]
     # Servant ids this form swaps with (via transform skills or NPs); always
     # references both ways even when the raw data only transforms one way.
-    alternate_forms_id: list[int] = field(default_factory=list)
+    alternate_forms_id: list[int] = Field(default_factory=list)

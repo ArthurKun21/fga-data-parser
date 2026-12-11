@@ -61,7 +61,7 @@ def load_table(path: Path) -> tuple[dict[str, dict[str, str | None]] | None, lis
         return None, [f"{path}: file not found"]
     try:
         return load_overwrite_translations(path), []
-    except (OSError, ValueError) as error:  # orjson.JSONDecodeError subclasses ValueError
+    except (OSError, ValueError) as error:  # JSON decode errors subclass ValueError
         return None, [f"repo loader rejected the file: {error}"]
 
 

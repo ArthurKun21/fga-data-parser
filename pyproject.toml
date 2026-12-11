@@ -8,8 +8,9 @@ license-files = ["LICENSE"]
 requires-python = ">=3.15"
 dependencies = [
     "httpx>=0.28.1",
-    "orjson>=3.10.15",
+    "jiter>=0.19.0",
     "protobuf>=7.36.1",
+    "pydantic>=2.14.4",
     "rich>=15.0.0",
 ]
 

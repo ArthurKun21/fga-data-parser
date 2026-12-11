@@ -1,17 +1,16 @@
-from dataclasses import dataclass, field
+from pydantic import Field
 
+from .models import Model
 from .skill import Skill
 
 
-@dataclass
-class Assets:
+class Assets(Model):
     male: str
     female: str
 
 
-@dataclass
-class MysticCode:
+class MysticCode(Model):
     id: int
     name: str
     assets: Assets
-    skills: list[Skill] = field(default_factory=list)
+    skills: list[Skill] = Field(default_factory=list)

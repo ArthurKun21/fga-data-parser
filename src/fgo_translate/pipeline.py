@@ -13,10 +13,10 @@ a single lookup; missing regions fall back to the jp text on the consumer side:
 """
 
 import logging
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from fga_data_parser.models import Model
 from fga_data_parser.utils import read_data
 
 logger = logging.getLogger(__name__)
@@ -60,8 +60,7 @@ _PUA_REPLACEMENTS = {
 }
 
 
-@dataclass
-class Translation:
+class Translation(Model):
     """Translated text for one JP string; None regions fall back to jp."""
 
     jp: str
@@ -71,8 +70,8 @@ class Translation:
     kr: str | None = None
 
     def to_json(self) -> dict[str, str]:
-        fields = {"jp": self.jp, "cn": self.cn, "tw": self.tw, "na": self.na, "kr": self.kr}
-        return {region: name for region, name in fields.items() if name is not None}
+        data: dict[str, str] = self.model_dump(exclude_none=True)
+        return data
 
 
 def build_translations(

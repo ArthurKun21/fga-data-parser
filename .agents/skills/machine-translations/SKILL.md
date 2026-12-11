@@ -25,7 +25,7 @@ skill does not apply — say so and stop.
 
 Your job: replace every `null` region value with a translation of the entry's
 key — the key itself is the source text. Everything else about the file must
-not change. The bundled scripts enforce the file's byte format (orjson 2-space
+not change. The bundled scripts enforce the file's byte format (2-space
 indent, newline-terminated, sorted top-level keys, `cn/tw/na/kr` region order
 per entry) — never hand-edit the JSON; fill through `scripts/apply.py`.
 

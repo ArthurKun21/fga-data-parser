@@ -36,9 +36,9 @@ REGIONS = ("cn", "tw", "na", "kr")
 def json_bytes(data: Any) -> bytes:
     """UTF-8 JSON bytes with 2-space indent and trailing newline.
 
-    Matches the pipeline writer's bytes (orjson OPT_INDENT_2 |
-    OPT_APPEND_NEWLINE) for this file's data shape — plain JSON objects of
-    str/None. validate.py asserts that parity through the repo's real writer.
+    Matches the pipeline writer's bytes (2-space indent, trailing newline) for
+    this file's data shape — plain JSON objects of str/None. validate.py asserts
+    that parity through the repo's real writer.
     """
     return json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8") + b"\n"
 

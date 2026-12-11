@@ -1,7 +1,6 @@
 import json
 import re
 
-import orjson
 import pytest
 
 from fgo_translate import fgo_translate_pb2
@@ -22,11 +21,15 @@ from fgo_translate.pipeline import (
 )
 
 
+def _dumps(data) -> bytes:
+    return json.dumps(data, ensure_ascii=False).encode("utf-8")
+
+
 def write_chaldea_data(tmp_path, *, patch=None) -> None:
     mappings = tmp_path / "chaldea-data" / "mappings"
     mappings.mkdir(parents=True)
     (mappings / "svt_names.json").write_bytes(
-        orjson.dumps(
+        _dumps(
             {
                 "マシュ・キリエライト": {
                     "JP": None,
@@ -46,14 +49,12 @@ def write_chaldea_data(tmp_path, *, patch=None) -> None:
         )
     )
     # Same key as svt_names; only fills the region svt_names left empty.
-    (mappings / "entity_names.json").write_bytes(
-        orjson.dumps({"マシュ・キリエライト": {"KR": "매슈"}})
-    )
+    (mappings / "entity_names.json").write_bytes(_dumps({"マシュ・キリエライト": {"KR": "매슈"}}))
     (mappings / "ce_names.json").write_bytes(
-        orjson.dumps({"2030年の欠片": {"JP": None, "NA": "A Fragment of 2030"}})
+        _dumps({"2030年の欠片": {"JP": None, "NA": "A Fragment of 2030"}})
     )
     (mappings / "mc_names.json").write_bytes(
-        orjson.dumps(
+        _dumps(
             {
                 "カルデア学園制服": {"JP": None, "NA": "Chaldea Academy Uniform"},
                 "魔術礼装・カルデア": {"NA": "Chaldea Uniform", "KR": "칼데아 유니폼"},
@@ -61,7 +62,7 @@ def write_chaldea_data(tmp_path, *, patch=None) -> None:
         )
     )
     (mappings / "skill_names.json").write_bytes(
-        orjson.dumps(
+        _dumps(
             {
                 "スキル名": {"JP": None, "NA": "Skill Name"},
                 # Conflicts with the cross-referenced Atlas text on purpose.
@@ -70,21 +71,19 @@ def write_chaldea_data(tmp_path, *, patch=None) -> None:
         )
     )
     (mappings / "skill_detail.json").write_bytes(
-        orjson.dumps(
-            {"自身の攻撃力をアップ[{0}](3ターン)": {"JP": None, "NA": "Increase ATK [{0}]"}}
-        )
+        _dumps({"自身の攻撃力をアップ[{0}](3ターン)": {"JP": None, "NA": "Increase ATK [{0}]"}})
     )
     (mappings / "buff_names.json").write_bytes(
-        orjson.dumps({"無敵状態": {"JP": None, "NA": "Invincibility"}})
+        _dumps({"無敵状態": {"JP": None, "NA": "Invincibility"}})
     )
     # funcPopupText strings the parser copies into script-function payloads.
     (mappings / "func_popuptext.json").write_bytes(
-        orjson.dumps({"宝具タイプチェンジ": {"JP": None, "NA": "NP Type Change"}})
+        _dumps({"宝具タイプチェンジ": {"JP": None, "NA": "NP Type Change"}})
     )
     # misc.json is sectioned; only the JP-text-keyed skill popup sections are
     # folded in, identifier-keyed ones like Function stay out.
     (mappings / "misc.json").write_bytes(
-        orjson.dumps(
+        _dumps(
             {
                 "SelectAddInfo": {
                     "入れ替えるか選択してください": {"JP": None, "CN": "请选择是否替换灵基"},
@@ -101,11 +100,11 @@ def write_chaldea_data(tmp_path, *, patch=None) -> None:
         )
     )
     for empty_table in ("td_names", "td_detail", "buff_detail"):
-        (mappings / f"{empty_table}.json").write_bytes(orjson.dumps({}))
+        (mappings / f"{empty_table}.json").write_bytes(_dumps({}))
     if patch is not None:
         dist = tmp_path / "chaldea-data" / "dist"
         dist.mkdir()
-        (dist / "mappingPatch.json").write_bytes(orjson.dumps(patch))
+        (dist / "mappingPatch.json").write_bytes(_dumps(patch))
 
 
 def test_build_translations(tmp_path) -> None:
@@ -421,10 +420,10 @@ def write_atlas_data(tmp_path) -> None:
         ],
     }
     for suffix, entries in servants.items():
-        (data_dir / f"servant_data{suffix}.json").write_bytes(orjson.dumps(entries))
+        (data_dir / f"servant_data{suffix}.json").write_bytes(_dumps(entries))
 
     (data_dir / "mystic_code_data.json").write_bytes(
-        orjson.dumps(
+        _dumps(
             [
                 {
                     "id": 1,
@@ -443,7 +442,7 @@ def write_atlas_data(tmp_path) -> None:
         )
     )
     (data_dir / "mystic_code_data.na.json").write_bytes(
-        orjson.dumps(
+        _dumps(
             [
                 {
                     "id": 1,
@@ -497,7 +496,7 @@ def write_atlas_data(tmp_path) -> None:
         ],
     }
     for suffix, entries in craft_essences.items():
-        (data_dir / f"craft_essence_data{suffix}.json").write_bytes(orjson.dumps(entries))
+        (data_dir / f"craft_essence_data{suffix}.json").write_bytes(_dumps(entries))
 
 
 def test_build_atlas_entries(tmp_path) -> None:
@@ -574,7 +573,7 @@ def test_collection_number_fallback_for_id_drift(tmp_path) -> None:
         }
 
     (data_dir / "servant_data.json").write_bytes(
-        orjson.dumps(
+        _dumps(
             [
                 # NA still hosts collection 7 under the older id 200.
                 servant(100, 7, "改名前"),
@@ -586,7 +585,7 @@ def test_collection_number_fallback_for_id_drift(tmp_path) -> None:
         )
     )
     (data_dir / "servant_data.na.json").write_bytes(
-        orjson.dumps(
+        _dumps(
             [
                 servant(200, 7, "Renamed"),
                 servant(104, 99, "Same Id Different Number"),
@@ -809,7 +808,7 @@ def test_sourceless_key_queues_into_overwrite_and_fills(tmp_path) -> None:
     write_chaldea_data(tmp_path)
     overwrite_path = tmp_path / "overwrite_translations.json"
     overwrite_path.write_bytes(
-        orjson.dumps({"translations": {"JPだけのスキル詳細": {"cn": "仅JP的技能详情"}}})
+        _dumps({"translations": {"JPだけのスキル詳細": {"cn": "仅JP的技能详情"}}})
     )
 
     translations = build_translations(
@@ -899,7 +898,7 @@ def test_load_overwrite_translations(tmp_path) -> None:
     path = tmp_path / "overwrite_translations.json"
     assert load_overwrite_translations(path) == {}
 
-    path.write_bytes(orjson.dumps({"translations": {"欠片": {"tw": None, "kr": "조각"}}}))
+    path.write_bytes(_dumps({"translations": {"欠片": {"tw": None, "kr": "조각"}}}))
 
     assert load_overwrite_translations(path) == {"欠片": {"tw": None, "kr": "조각"}}
 
@@ -908,7 +907,7 @@ def test_load_overwrite_translations_tolerates_legacy_entries(tmp_path) -> None:
     """The pre-null format echoed jp plus the known values; the first run
     rewrites such a file in place, so it must still load."""
     path = tmp_path / "overwrite_translations.json"
-    path.write_bytes(orjson.dumps({"translations": {"欠片": {"jp": "欠片", "na": "Fragment"}}}))
+    path.write_bytes(_dumps({"translations": {"欠片": {"jp": "欠片", "na": "Fragment"}}}))
 
     assert load_overwrite_translations(path) == {"欠片": {"na": "Fragment"}}
 
@@ -926,7 +925,7 @@ def test_load_overwrite_translations_tolerates_legacy_entries(tmp_path) -> None:
 )
 def test_load_overwrite_translations_rejects_malformed(tmp_path, content, error) -> None:
     path = tmp_path / "overwrite_translations.json"
-    path.write_bytes(orjson.dumps(content))
+    path.write_bytes(_dumps(content))
 
     with pytest.raises(ValueError, match=re.escape(error)):
         load_overwrite_translations(path)
@@ -937,7 +936,7 @@ def test_cli_applies_and_persists_overwrite_translations(tmp_path) -> None:
     write_chaldea_data(tmp_path)
     overwrite_path = tmp_path / "overwrite_translations.json"
     overwrite_path.write_bytes(
-        orjson.dumps(
+        _dumps(
             {
                 "translations": {
                     # Fills the one missing region of an otherwise complete key.

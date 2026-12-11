@@ -10,9 +10,9 @@ decisions discovered while building it, plus ideas for future work.
 ```
 Atlas Academy API (export/{region}/nice_servant|nice_mystic_code|nice_equip.json)
   -> download_data (httpx stream -> temp file -> atomic rename, 3 retries)
-  -> read_data (orjson)
-  -> pipeline.build_* (raw dicts -> dataclass models)
-  -> write_data (JSON, orjson OPT_INDENT_2) + write_bytes (protobuf, deterministic)
+  -> read_data (jiter)
+  -> pipeline.build_* (raw dicts -> Pydantic models)
+  -> write_data (JSON, pydantic-core indent=2) + write_bytes (protobuf, deterministic)
 ```
 
 The CLI fetches every region by default (`--regions`, default

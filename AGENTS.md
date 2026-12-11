@@ -7,7 +7,7 @@ Guidance for coding agents working in this repository.
 Two CLIs in one uv-managed Python package (src layout, Python >= 3.12):
 
 - `fga-data-parser` (`src/fga_data_parser`): downloads Fate/Grand Order data
-  from the Atlas Academy API and converts it to dataclass models written as
+  from the Atlas Academy API and converts it to Pydantic models written as
   JSON + protobuf (`servant_data`, `mystic_code_data`, `craft_essence_data`).
 - `fgo-translate` (`src/fgo_translate`): builds a flat JP-text -> translated-
   text table (JP/CN/TW/NA/KR) from the Chaldea app's public mappings, written
@@ -52,7 +52,7 @@ outputs are gitignored.
 ## Repo layout
 
 - `src/fga_data_parser/` — models (`servant.py`, `mystic_code.py`,
-  `craft_essence.py`, `skill.py`, `enums.py`), pure transforms (`pipeline.py`),
+  `craft_essence.py`, `skill.py`, `enums.py`, `models.py` shared base), pure transforms (`pipeline.py`),
   proto conversion (`pb.py`), CLI (`cli.py`, `__main__.py`), I/O (`utils.py`),
   generated bindings (`*_pb2.py`).
 - `src/fgo_translate/` — same structure, smaller: `pipeline.py` (Chaldea
@@ -72,7 +72,8 @@ outputs are gitignored.
 - Enums are `StrEnum` whose member names mirror their values (see
   `SkillTarget`); region/language codes follow Chaldea's (JP/CN/TW/NA/KR —
   the English game region is `NA`, there is no `en`).
-- Dataclasses for models; orjson for all JSON I/O; protobuf serialization uses
+- Pydantic `BaseModel`s for models (shared config in `models.py`); jiter for
+  JSON parsing, pydantic-core `to_json` for writing; protobuf serialization uses
   `SerializeToString(deterministic=True)`.
 - CLI output goes through `logging` with a rich handler — never `print`.
 - Comments explain constraints and why, not what. Help strings and user-facing

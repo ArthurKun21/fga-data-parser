@@ -2,7 +2,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import orjson
 from test_pipeline import make_equip, make_mystic_code, make_servant
 
 from fga_data_parser import cli
@@ -24,7 +23,7 @@ def _stub_download(monkeypatch, raw_by_region: dict[str, dict[str, list[dict[str
         stem = file_path.name.removesuffix(".json")
         if stem.endswith(f".{region}"):
             stem = stem.removesuffix(f".{region}")
-        file_path.write_bytes(orjson.dumps(raw_by_region[region][stem]))
+        file_path.write_bytes(json.dumps(raw_by_region[region][stem], ensure_ascii=False).encode())
 
     monkeypatch.setattr(cli, "download_data", download)
 

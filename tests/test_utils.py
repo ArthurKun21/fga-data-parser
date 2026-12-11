@@ -1,8 +1,10 @@
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
+from pydantic import BaseModel
 
 from fga_data_parser.utils import download_data, read_data, write_data
 
@@ -51,9 +53,31 @@ def test_write_data_ends_with_newline(tmp_path: Path) -> None:
     assert file_path.read_bytes().endswith(b"\n")
 
 
+def test_write_data_serializes_models(tmp_path: Path) -> None:
+    class Flag(StrEnum):
+        NORMAL = "normal"
+
+    class Sample(BaseModel):
+        flag: Flag
+        detail: str | None = None
+
+    file_path = tmp_path / "out.json"
+    write_data(file_path, [Sample(flag=Flag.NORMAL)])
+
+    assert file_path.read_bytes() == b'[\n  {\n    "flag": "normal",\n    "detail": null\n  }\n]\n'
+
+
 def test_read_data_missing_file_raises(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         read_data(tmp_path / "missing.json")
+
+
+def test_read_data_invalid_json_raises_value_error(tmp_path: Path) -> None:
+    file_path = tmp_path / "bad.json"
+    file_path.write_bytes(b"{bad")
+
+    with pytest.raises(ValueError):
+        read_data(file_path)
 
 
 def test_write_data_errors_propagate(tmp_path: Path) -> None:

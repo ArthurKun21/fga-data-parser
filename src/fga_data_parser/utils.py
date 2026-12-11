@@ -4,7 +4,8 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-import orjson
+import jiter
+from pydantic_core import to_json
 
 logger = logging.getLogger(__name__)
 
@@ -51,21 +52,17 @@ def download_data(file_path: Path, url: str, *, force: bool = False) -> Path:
     raise RuntimeError(msg)
 
 
-def read_data(file_path: Path) -> list[dict[str, Any]]:
-    """Read an Atlas Academy JSON export from disk."""
-    with file_path.open("rb") as f:
-        data = orjson.loads(f.read())
-    return data
+def read_data(file_path: Path) -> Any:
+    """Read a JSON document from disk."""
+    return jiter.from_json(file_path.read_bytes())
 
 
 def write_data(file_path: Path, data: Any) -> None:
     """Serialize data to JSON at file_path, newline-terminated."""
-    # orjson never appends a newline; without this, CI commits of the JSON
-    # outputs land without one because the pre-commit end-of-file-fixer
+    # pydantic-core never appends a newline; without this, CI commits of the
+    # JSON outputs land without one because the pre-commit end-of-file-fixer
     # only runs on developer checkouts.
-    file_path.write_bytes(
-        orjson.dumps(data, option=orjson.OPT_INDENT_2 | orjson.OPT_APPEND_NEWLINE)
-    )
+    file_path.write_bytes(to_json(data, indent=2) + b"\n")
     logger.debug("Wrote %s", file_path)
 
 

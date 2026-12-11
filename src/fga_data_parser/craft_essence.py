@@ -1,25 +1,23 @@
-from dataclasses import dataclass, field
+from pydantic import Field
 
 from .enums import CraftEssenceFlag
+from .models import Model
 
 
-@dataclass
-class CraftEssenceSkill:
+class CraftEssenceSkill(Model):
     id: int
     name: str
     original_name: str
     detail: str
 
 
-@dataclass
-class CraftEssenceAssets:
+class CraftEssenceAssets(Model):
     chara_graph: dict[str, str]
     faces: dict[str, str]
     equip_face: dict[str, str]
 
 
-@dataclass
-class CraftEssence:
+class CraftEssence(Model):
     id: int
     collection_no: int
     name: str
@@ -31,4 +29,4 @@ class CraftEssence:
     assets: CraftEssenceAssets
     atk_max: int
     hp_max: int
-    skills: list[CraftEssenceSkill] = field(default_factory=list)
+    skills: list[CraftEssenceSkill] = Field(default_factory=list)

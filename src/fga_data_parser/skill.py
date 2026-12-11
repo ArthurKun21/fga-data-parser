@@ -1,44 +1,41 @@
 import logging
-from dataclasses import dataclass, field
 from typing import Any, Self
 
+from pydantic import Field
+
 from .enums import SkillTarget
+from .models import Model
 
 logger = logging.getLogger(__name__)
 
 
-@dataclass
-class Choice2Detail:
+class Choice2Detail(Model):
     detail: str
     option_a: str
     option_b: str
 
 
-@dataclass
-class Choice3Detail:
-    detail: str
-    option_a: str
-    option_b: str
-    option_c: str
-
-
-@dataclass
-class NoblePhantasm2Update:
-    detail: str
-    option_a: str
-    option_b: str
-
-
-@dataclass
-class NoblePhantasm3Update:
+class Choice3Detail(Model):
     detail: str
     option_a: str
     option_b: str
     option_c: str
 
 
-@dataclass
-class TransformDetail:
+class NoblePhantasm2Update(Model):
+    detail: str
+    option_a: str
+    option_b: str
+
+
+class NoblePhantasm3Update(Model):
+    detail: str
+    option_a: str
+    option_b: str
+    option_c: str
+
+
+class TransformDetail(Model):
     # target: id of the servant being transformed into (raw svals "Value").
     # ascension: ascension of the transform target (raw svals "SetLimitCount");
     # only meaningful when target is the servant's own id.
@@ -46,8 +43,7 @@ class TransformDetail:
     ascension: int
 
 
-@dataclass
-class ScriptFunction:
+class ScriptFunction(Model):
     target: SkillTarget
     # 0-based index of the SelectAddInfo choice button that gates this action;
     # None = unconditional. The choice entry runs first, then only the actions
@@ -60,8 +56,7 @@ class ScriptFunction:
     transform: TransformDetail | None = None
 
 
-@dataclass
-class SkillLocked:
+class SkillLocked(Model):
     # One stage gate: exactly one side is meaningful. costume carries the
     # limitCount of a costume stage (11+), ascension that of an ascension
     # stage (0-4); None = not that kind of gate.
@@ -69,18 +64,17 @@ class SkillLocked:
     ascension: int | None = None
 
 
-@dataclass
-class Skill:
+class Skill(Model):
     id: int
     num: int
     name: str
     detail: str
     icon: str
     cooldown: int
-    functions: list[ScriptFunction] = field(default_factory=list)
+    functions: list[ScriptFunction] = Field(default_factory=list)
     # Stage gates (see SkillLocked); empty = available in every form
     # (see pipeline._equip_costume_locks).
-    locked: list[SkillLocked] = field(default_factory=list)
+    locked: list[SkillLocked] = Field(default_factory=list)
 
     @classmethod
     def create(
