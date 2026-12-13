@@ -1020,7 +1020,6 @@
       "kr": "칼데아 홈 스위트 홈"
     },
     "カルデア学園ウィンターキャンプ": {
-      "cn": "迦勒底学园冬令营",
       "tw": "迦勒底學園冬令營",
       "na": "Chaldea Academy Winter Camp",
       "kr": "칼데아 학원 윈터 캠프"
@@ -3524,7 +3523,6 @@
       "kr": "무지왕의 긍지 A"
     },
     "歓喜たる獣狩 A+": {
-      "cn": "欢喜的兽狩猎 A+",
       "tw": "歡喜的獸獵 A+",
       "na": "Joyful Beast Hunt A+",
       "kr": "환희의 짐승 사냥 A+"
@@ -4620,7 +4618,6 @@
       "kr": "자신에게 방어 무시 상태 부여&퀵 카드 성능 8% UP&버스터 카드 성능 8% UP&NP 획득량 10% UP[최대해방]"
     },
     "自身のArtsカード性能を10%アップ＆Busterカード性能を10%アップ＆Extra Attackカード性能を50%アップ＆NPを50%チャージした状態でバトルを開始する[最大解放]": {
-      "cn": "自身的技指令卡性能提升10%＆力指令卡性能提升10%＆额外攻击指令卡性能提升50%＆自身以宝具值已达50%的状态开始战斗[最大解放]",
       "tw": "自身的Arts指令卡性能提升10%＆Buster指令卡性能提升10%＆Extra Attack指令卡性能提升50%＆自身以NP已達50%的狀態開始戰鬥[最大解放]",
       "na": "Increase your Arts Card effectiveness by 10% & Buster Card effectiveness by 10% & Extra Attack Card effectiveness by 50% & begin battle with your NP charged at 50% [MAX]",
       "kr": "자신의 아츠 카드 성능 10% UP&버스터 카드 성능 10% UP&엑스트라 어택 카드 성능 50% UP&자신의 NP를 50% 차지한 상태로 배틀을 개시[최대해방]"
@@ -4697,7 +4694,6 @@
       "kr": "자신의 아츠 카드 성능 5% UP&버스터 카드 성능 5% UP&보구 위력 5% UP&보구 사용 시 차지 단계를 1단계 증가(1회)[최대해방]"
     },
     "自身のArtsカード性能を8%アップ＆Busterカード性能を8%アップ＆Extra Attackカード性能を30%アップ＆NPを30%チャージした状態でバトルを開始する": {
-      "cn": "自身的技指令卡性能提升8%＆力指令卡性能提升8%＆额外攻击指令卡性能提升30%＆自身以宝具值已达30%的状态开始战斗",
       "tw": "自身的Arts指令卡性能提升8%＆Buster指令卡性能提升8%＆Extra Attack指令卡性能提升30%＆自身以NP已達30%的狀態開始戰鬥",
       "na": "Increase your Arts Card effectiveness by 8% & Buster Card effectiveness by 8% & Extra Attack Card effectiveness by 30% & begin battle with your NP charged at 30%",
       "kr": "자신의 아츠 카드 성능 8% UP&버스터 카드 성능 8% UP&엑스트라 어택 카드 성능 30% UP&자신의 NP를 30% 차지한 상태로 배틀을 개시"
@@ -5597,9 +5593,6 @@
       "tw": "自身攻擊力大幅提升(3回合▲)<Over Charge時效果提升>＆爆擊威力提升(3回合)<Over Charge時效果提升>▲＆爆擊星掉落率大幅提升(3回合)▲ ＋ 對敵方全體發動強大的攻擊▲ ＋ 自身的HP減少1000【負面效果】",
       "na": "Greatly increase ATK (3 turns▲) <effect increases with Overcharge> & increase Critical Strength (3 turns) <effect increases with Overcharge>▲ & greatly increase C. Star Drop Rate (3 turns)▲ for yourself ＋ Deal heavy damage▲ to all enemies ＋ Reduce your HP by 1000 [Demerit]",
       "kr": "자신의 공격력 대폭 UP(3턴▲)<오버차지로 효과 UP>＆크리티컬 위력 UP(3턴)<오버차지로 효과 UP>▲＆스타 발생률 대폭 UP(3턴)▲ ＋ 적 전체에게 강력한 공격▲ ＋ 자신의 HP 1000 감소【단점】"
-    },
-    "自身の攻撃力を高確率▲でアップ(3ターン)＆毎ターンスター獲得状態を高確率▲で付与(3ターン)＆NPを増やす＆〔竜〕特攻状態を付与(3ターン)▲＆〔魔性〕特攻状態を付与(3ターン)▲": {
-      "na": "Increase your ATK with high probability▲ (3 turns) & apply Gain C. Stars each turn with high probability▲ (3 turns) & increase NP & apply Special Attack [Dragon] (3 turns)▲ & apply Special Attack [Demonic] (3 turns)▲"
     },
     "自身の登場時にスターを10個獲得(1回)＆Quickカード性能を3%アップ＆NP獲得量を5%アップ": {
       "tw": "自身登場時獲得10個爆擊星(1次)＆Quick指令卡性能提升3%＆NP獲得量提升5%",
