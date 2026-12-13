@@ -19,7 +19,9 @@ This downloads the raw servant, mystic code, and craft essence data for all
 game regions (JP, CN, TW, KR, NA) and caches it next to the generated files.
 JP servants come from the lore export, which is the plain servant export plus
 each servant's profile; it also links costume ids to costume assets for every
-region. It writes (JSON for humans, protobuf for applications):
+region, so each servant's `costumes` carry their ascension tie and the skill
+and NP ids usable in them. It writes (JSON for humans, protobuf for
+applications):
 
 - `servant_data.json` / `servant_data.pb`
 - `mystic_code_data.json` / `mystic_code_data.pb`
