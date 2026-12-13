@@ -244,6 +244,21 @@ def test_transform_ascension_is_the_ascension_key(svals: dict[str, Any], ascensi
     assert (transform.target, transform.ascension) == (svals["Value"], ascension)
 
 
+def test_transform_with_unknown_set_limit_count_raises() -> None:
+    # A value outside the game's five limitCounts (here a costume's
+    # battleCharaId) has no ascension to map to, so it must not pass silently.
+    with pytest.raises(ValueError, match="Skill 1: unknown transform SetLimitCount 304830"):
+        create_skill(
+            functions=[
+                {
+                    "funcType": "transformServant",
+                    "funcTargetType": "self",
+                    "svals": [{"Value": 100100, "SetLimitCount": 304830}],
+                }
+            ]
+        )
+
+
 def test_transform_without_svals_has_no_payload() -> None:
     skill = create_skill(
         functions=[{"funcType": "transformServant", "funcTargetType": "self", "svals": []}]

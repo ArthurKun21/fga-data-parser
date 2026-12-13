@@ -1,3 +1,4 @@
+import logging
 from typing import Any
 
 import pytest
@@ -714,7 +715,7 @@ def test_skill_collects_locks_across_cond_groups() -> None:
         (1, 0, [1, 2, 3, 4]),
         (2, 1, [2, 3, 4]),
         (3, 3, [3, 4]),
-        # 29 servants unlock their 3rd skill only at the final ascension.
+        # 30 servants unlock their 3rd skill only at the final ascension.
         (3, 4, [4]),
         # Mash's 3rd skill unlocks at the 2nd ascension.
         (3, 2, [2, 3, 4]),
@@ -786,6 +787,43 @@ def test_ascension_and_costume_gates_combine() -> None:
         (100120, 12, [1, 2], [1], [100101]),
         (100130, 13, [3, 4], [2], [100101]),
     ]
+
+
+@pytest.mark.parametrize(
+    ("gate", "gated_ascensions", "base_ascensions", "flagged"),
+    [
+        # Only gate 3 occurs in Atlas data; 4 reads the same either way.
+        (3, [3, 4], [1, 2], False),
+        (4, [4], [1, 2, 3], False),
+        # 0-2 have never been seen and are read like 3, from that ascension on.
+        (0, [1, 2, 3, 4], [], True),
+        (1, [2, 3, 4], [1], True),
+        (2, [2, 3, 4], [1], True),
+        # 5-10 is neither an ascension nor a costume id: no ascension reaches it.
+        (5, [], [1, 2, 3, 4], True),
+        (10, [], [1, 2, 3, 4], True),
+    ],
+)
+def test_unseen_ascension_gates_are_resolved_and_flagged(
+    gate: int,
+    gated_ascensions: list[int],
+    base_ascensions: list[int],
+    flagged: bool,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    base = stage_skill(1, 1)
+    gated = stage_skill(2, 1, gates=[gate])
+
+    with caplog.at_level(logging.WARNING, logger="fga_data_parser.pipeline"):
+        (servant,) = build_servants([stage_servant(skills=[base, gated])], costume_ids=COSTUME_IDS)
+
+    # The output does not depend on the warning: the rule is applied as is.
+    assert _stages(servant.skills) == [
+        (1, base_ascensions, [100120, 100130]),
+        (2, gated_ascensions, []),
+    ]
+    message = f"Servant 100100: entry 2 is gated to ascension limitCount {gate}"
+    assert (message in caplog.text) is flagged
 
 
 def test_costume_gated_kit_replaces_the_base_kit_in_that_costume() -> None:
@@ -914,14 +952,26 @@ def test_ascensions_fall_back_to_all_four_without_face_assets() -> None:
     assert servant.skills[0].ascensions == [1, 2, 3, 4]
 
 
+def test_unknown_ascension_asset_key_raises() -> None:
+    # The game has no limitCount for a fifth ascension, so nothing could say
+    # which skills it unlocks: fail loudly instead of resolving against it.
+    raw_servant = make_servant(
+        extraAssets={"faces": {"ascension": {"1": "face_1.png", "5": "face_5.png"}}},
+        skills=[stage_skill(1, 1)],
+    )
+
+    with pytest.raises(ValueError, match="Unknown ascension: 5"):
+        build_servants([raw_servant])
+
+
 def test_costume_gate_without_costume_assets_raises() -> None:
     gated_skill = stage_skill(1, 1, gates=[12])
 
     # The costume assets exist, but without the lore export the gate has no
     # costume to resolve to; the reverse (no costume assets) fails the same way.
-    with pytest.raises(ValueError, match="costume id"):
+    with pytest.raises(ValueError, match="Servant 100100: entry 1 is gated to costume id"):
         build_servants([stage_servant(skills=[gated_skill])])
-    with pytest.raises(ValueError, match="costume id"):
+    with pytest.raises(ValueError, match="Servant 100100: entry 1 is gated to costume id"):
         build_servants([make_servant(skills=[gated_skill])], costume_ids=COSTUME_IDS)
 
 

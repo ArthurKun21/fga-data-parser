@@ -25,12 +25,19 @@ PLAYABLE_TYPES = {"normal", "heroine"}
 # stages (0-4 ascension, 11+ costume). Other cond types (questClear, svtLimit,
 # ...) are deliberately not captured.
 EQUIP_WITH_TARGET_COSTUME = "equipWithTargetCostume"
+# Costumes are stage limitCounts from here on; 0-4 are the ascensions.
+COSTUME_ID_MIN = 11
 
 # Highest internal limitCount of each ascension (the inverse of
 # skill.LIMIT_COUNT_ASCENSION). A skill unlocks, and a gate applies, in every
 # ascension whose limitCount reaches it, which is why the 4th ascension (4)
 # follows a 3rd-ascension gate (3).
 ASCENSION_MAX_LIMIT_COUNT = {1: 0, 2: 2, 3: 3, 4: 4}
+# Ascension gates (condNum) that reading is known to hold for: 3 is the only
+# one in Atlas data, and 4 (final ascension only) comes out the same either
+# way. A gate of 0-2 has never been seen and 5-10 is neither an ascension nor
+# a costume id; both are resolved by the rule but flagged (see _resolve_stages).
+KNOWN_ASCENSION_GATES = {3, 4}
 
 
 def build_servants(
@@ -72,23 +79,25 @@ def build_servants(
             name = _dedupe_name(name, class_name=class_name, seen=name_cache)
 
         nps = _build_nps(raw.get("noblePhantasms", []))
-        skills = _parse_skills(raw.get("skills", []))
+        raw_skills = _live_entries(raw.get("skills", []))
+        skills = _parse_skills(raw_skills)
+        servant_id = raw.get("id", 0)
         ascensions, costumes = _servant_stages(raw, costume_ids or {})
         # Noble Phantasms carry no unlock threshold; skills unlock at their
         # condLimitCount.
-        _resolve_stages(nps, ascensions=ascensions, costumes=costumes)
+        _resolve_stages(nps, servant_id=servant_id, ascensions=ascensions, costumes=costumes)
         _resolve_stages(
             skills,
+            servant_id=servant_id,
             ascensions=ascensions,
             costumes=costumes,
             unlocks={
-                raw_skill.get("id", 0): raw_skill.get("condLimitCount", 0)
-                for raw_skill in raw.get("skills", [])
-                if raw_skill.get("functions")
+                skill.id: raw_skill.get("condLimitCount", 0)
+                for skill, raw_skill in zip(skills, raw_skills, strict=True)
             },
         )
         servant = Servant(
-            id=raw.get("id", 0),
+            id=servant_id,
             collection_no=raw.get("collectionNo", 0),
             name=name,
             class_name=class_name,
@@ -290,6 +299,15 @@ def _build_append_passives(raw_append_passives: list[dict[str, Any]]) -> list[Ap
     return append_passives
 
 
+def _live_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The skills or noble Phantasms that are live.
+
+    An empty functions list marks a placeholder that is not live yet (a newly
+    released servant's kit, or a pending upgrade), which is dropped.
+    """
+    return [entry for entry in entries if entry.get("functions")]
+
+
 def _build_nps(raw_nps: list[dict[str, Any]]) -> list[NoblePhantasm]:
     """Convert raw Atlas NP dicts into NoblePhantasm models.
 
@@ -297,9 +315,7 @@ def _build_nps(raw_nps: list[dict[str, Any]]) -> list[NoblePhantasm]:
     (newly released servants ship them while still locked) and are dropped.
     """
     nps: list[NoblePhantasm] = []
-    for raw in raw_nps:
-        if not raw.get("functions"):
-            continue
+    for raw in _live_entries(raw_nps):
         np = NoblePhantasm(
             id=raw.get("id", 0),
             num=raw.get("num", 0),
@@ -341,8 +357,8 @@ def _equip_costume_locks(
             if condition.get("condType") == EQUIP_WITH_TARGET_COSTUME:
                 limit_count = condition["condNum"]
                 locks[limit_count] = SkillLocked(
-                    costume=limit_count if limit_count >= 11 else None,
-                    ascension=None if limit_count >= 11 else limit_count,
+                    costume=limit_count if limit_count >= COSTUME_ID_MIN else None,
+                    ascension=None if limit_count >= COSTUME_ID_MIN else limit_count,
                 )
     return [locks[limit_count] for limit_count in sorted(locks)]
 
@@ -373,8 +389,16 @@ def _servant_stages(
 
 
 def _ascension_reaches(ascension: int, limit_count: int) -> bool:
-    """Whether an ascension's limitCount has reached the given one."""
-    return ASCENSION_MAX_LIMIT_COUNT[ascension] >= limit_count
+    """Whether an ascension's limitCount has reached the given one.
+
+    Raises on an ascension outside 1-4, i.e. an asset key the game has no
+    limitCount for.
+    """
+    max_limit_count = ASCENSION_MAX_LIMIT_COUNT.get(ascension)
+    if max_limit_count is None:
+        msg = f"Unknown ascension: {ascension!r}"
+        raise ValueError(msg)
+    return max_limit_count >= limit_count
 
 
 def _gated_ascensions(ascensions: list[int], gates: set[int]) -> set[int]:
@@ -397,6 +421,7 @@ def _split_gates(locked: list[SkillLocked]) -> tuple[set[int], set[int]]:
 def _resolve_stages(
     entries: list[Skill | NoblePhantasm],
     *,
+    servant_id: int,
     ascensions: list[int],
     costumes: dict[int, int | None],
     unlocks: dict[int, int] | None = None,
@@ -409,6 +434,10 @@ def _resolve_stages(
     kit. An ascension gate applies from its ascension on (the 4th follows the
     3rd); a costume gate applies to that costume alone. Costumes sit at the
     final ascension, so unlock thresholds are not applied to them.
+
+    An ascension gate outside KNOWN_ASCENSION_GATES has never been seen in
+    Atlas data: it is resolved by the same rule but logged as unverified, and
+    a costume gate with no costume to resolve to raises.
 
     costumes: costume asset key -> costume id (see _servant_stages); a costume
     the lore export has no id for belongs to no gate, so ungated entries stay
@@ -425,12 +454,24 @@ def _resolve_stages(
         gates = [_split_gates(entry.locked) for entry in slot]
         for index, entry in enumerate(slot):
             ascension_gates, costume_gates = gates[index]
+            for gate in sorted(ascension_gates - KNOWN_ASCENSION_GATES):
+                logger.warning(
+                    "Servant %d: entry %d is gated to ascension limitCount %d, which no "
+                    "Atlas export has shown before (only 3 occurs). It is resolved as "
+                    "applying from that ascension on, a reading that is unverified for "
+                    "this value",
+                    servant_id,
+                    entry.id,
+                    gate,
+                )
             # A costume gate with no costume to resolve to would silently
             # misplace the whole slot, so it fails loudly instead.
             if missing := costume_gates - every_costume:
                 raise ValueError(
-                    f"Entry {entry.id} is gated to costume id(s) {sorted(missing)} "
-                    "that have no costume assets"
+                    f"Servant {servant_id}: entry {entry.id} is gated to costume id(s) "
+                    f"{sorted(missing)} that none of its costume assets resolve to; if "
+                    "the costume is new, the cached nice_servant_lore.json is probably "
+                    "stale (re-run with --force)"
                 )
             gated = bool(ascension_gates or costume_gates)
             siblings = gates[:index] + gates[index + 1 :]
@@ -552,7 +593,7 @@ def _parse_skills(
     start empty here and are resolved by build_servants.
     """
     skill_list: list[Skill] = []
-    for index, raw in enumerate(raw for raw in raw_skills if raw.get("functions")):
+    for index, raw in enumerate(_live_entries(raw_skills)):
         skill = Skill.create(
             id=raw.get("id", 0),
             num=index if num_from_index else raw.get("num", 0),
@@ -565,8 +606,6 @@ def _parse_skills(
             locked=_equip_costume_locks(
                 [entry.get("releaseConditions") for entry in raw.get("skillSvts", [])]
             ),
-            ascensions=[],
-            costumes=[],
         )
         skill_list.append(skill)
     return skill_list

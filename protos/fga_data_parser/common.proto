@@ -130,9 +130,11 @@ message Skill {
   // sources and execution order.
   repeated ScriptFunction functions = 7;
   // Stage gates from skillSvts releaseConditions of condType
-  // "equipWithTargetCostume"; empty = available in every form. Other release
-  // condition types (questClear etc.) are not captured. This is the raw gate
-  // list: its costume side is the Atlas costume id, not the asset key.
+  // "equipWithTargetCostume"; empty = the skill has no gate of its own, which
+  // does not by itself mean it is usable in every stage (see ascensions).
+  // Other release condition types (questClear etc.) are not captured. This is
+  // the raw gate list: its costume side is the Atlas costume id, not the
+  // asset key.
   repeated SkillLocked locked = 8;
   // Ascensions (1-4) this skill is usable in, ascending: the keys of
   // ServantAssetGroup ascension. Resolved from the skill's unlock ascension

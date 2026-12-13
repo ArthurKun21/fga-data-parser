@@ -12,7 +12,8 @@ class NoblePhantasm(Model):
     detail: str
     card_type: CardType
     targets: list[NoblePhantasmTarget] = Field(default_factory=list)
-    # Stage gates (see SkillLocked); empty = available in every form.
+    # Raw stage gates (see SkillLocked); an ungated entry can still lose
+    # stages to a gated slot sibling (pipeline._resolve_stages).
     locked: list[SkillLocked] = Field(default_factory=list)
     # Stages the noble Phantasm is usable in, resolved per slot exactly like
     # Skill.ascensions / Skill.costumes.
