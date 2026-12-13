@@ -8,7 +8,8 @@ decisions discovered while building it, plus ideas for future work.
 ## Data flow
 
 ```
-Atlas Academy API (export/{region}/nice_servant|nice_mystic_code|nice_equip.json)
+Atlas Academy API (export/{region}/nice_servant|nice_mystic_code|nice_equip.json;
+                  JP servants come from export/JP/nice_servant_lore.json instead)
   -> download_data (httpx stream -> temp file -> atomic rename, 3 retries)
   -> read_data (jiter)
   -> pipeline.build_* (raw dicts -> Pydantic models)
@@ -23,10 +24,13 @@ write `.{region}`-suffixed JSON only, which feed the translation join in
 fgo-translate (see docs/fgo_translate.md). Both entry points are console
 scripts: `fga-data-parser` and `fgo-translate`.
 
-One export is JP-only: `nice_servant_lore.json` (~92 MB) supplies the costume
-id of every costume asset (see "Ascensions, costumes and stage availability"
-below). Costume ids are region-independent master data and JP is the superset,
-so it is downloaded once per run and reused for every region.
+One export is JP-only: `nice_servant_lore.json` (96.2 MB) is
+`nice_servant.json` plus each servant's `profile`, so JP reads it for its
+servants and never downloads the plain export; the other regions keep
+`nice_servant.{region}.json`. Its `profile.costume` also links every costume
+asset to its costume id for all regions (see "Ascensions, costumes and stage
+availability" below) — costume ids are region-independent master data and JP
+is the superset — so it is downloaded once per run and reused everywhere.
 
 ## Atlas data-format knowledge (hard-won, do not re-derive)
 
@@ -248,9 +252,10 @@ the player-facing NP from slot 1, as Chaldea does.
 `assets.*.costume` is keyed by the costume's `battleCharaId` (`800140` …), and
 nothing in `nice_servant.json` links the two: `voicePrefix.costume` is a voice
 index, and there is no formula (Mash's costume 18 is `800151`, not `800180`).
-The link comes from `export/JP/nice_servant_lore.json` —
-`profile.costume[battleCharaId] = {id, battleCharaId, …}`, 154 costumes on 120
-servants as of 2026-12 (`pipeline.build_costume_ids`). A costume gate the
+The link comes from `profile.costume` of `export/JP/nice_servant_lore.json`
+— the export JP's servants are read from (see "The lore export is the plain
+export plus `profile`"): `profile.costume[battleCharaId] = {id, battleCharaId,
+…}`, 154 costumes on 120 servants as of 2026-12 (`pipeline.build_costume_ids`). A costume gate the
 export has no costume for raises instead of silently misplacing the slot.
 Costume assets the export lists no costume for — Hyde 600710 shares Jekyll's
 costume — belong to no gate, so ungated entries stay usable in them.
@@ -306,6 +311,49 @@ untouched (NA really does ship "Altria"). Duplicate names get ` (<class>)`
 suffixes with a counter loop so JP output names are guaranteed unique —
 exercised by real data (Flora in two classes); non-JP outputs skip the dedupe
 for the same reason.
+
+### The lore export is the plain export plus `profile`
+
+`nice_servant_lore.json` is not a second dataset next to `nice_servant.json`.
+Atlas writes both files in one pass from the same objects (`dump_svt` in the
+API's `app/tasks.py`): the plain file is the lore model serialized with
+`exclude={"profile"}`. Measured on the JP exports (2026-12):
+
+- the same 491 servants in the same order, and every servant minus `profile`
+  equals its plain counterpart — their compact serializations are
+  byte-identical;
+- `profile` is the only key the lore file adds, on all 491 servants. It holds
+  `comments`, `costume`, `cv`, `illustrator`, `stats` and `voices`: 26.1 MB of
+  the 96.2 MB file, 23.1 MB of it voice lines. The parser reads `costume`
+  (41.6 KB) and nothing else from it.
+
+**So JP reads only the lore export.** It has to be downloaded anyway for the
+costume ids every region is resolved with, and it carries the servants too, so
+the CLI takes JP's servants from it and never downloads `nice_servant.json`
+for JP (`cli._load_lore`): one download and one parse serve both uses, and
+JP's servants and the costume ids cannot disagree. A cold run downloads,
+parses and caches 96.2 MB of JP servant data instead of 166.2 MB (−42 %). The
+other regions keep `nice_servant.{region}.json` — a lore export would only
+add data they do not use.
+
+- JP's servants are built inside the lore loader and handed to
+  `_parse_region` prebuilt, so the raw document is released before any other
+  region is parsed, whatever the `--regions` order.
+- They are built only when JP is among the requested regions, so
+  `--regions NA` still sidesteps a JP-only strict-parse failure.
+- `profile` is dropped from the raw servants once the costume map exists, so
+  the voice lines are not held while JP is built.
+- Outputs are unchanged — byte-identical to a run on the plain export — and
+  an old cached `nice_servant.json` is left on disk, unread.
+- JP data is as fresh as the lore export. Both files are written in the same
+  run, so no lag is expected; if Atlas ever changes that, JP follows the lore
+  file.
+
+**Measured** (warm cache, medians of three interleaved before/after pairs on
+a loaded laptop): CPU time 5.10 → 3.51 s for a JP-only run and 14.24 →
+9.63 s for all five regions, about −31 % each; peak memory stays ~0.4 GB,
+set by parsing the lore export. All 18 output files are byte-identical to a
+run on both exports.
 
 ## Schema decisions
 
@@ -386,5 +434,8 @@ for the same reason.
 - **Costume names**: `profile.costume` in the lore export also has each
   costume's `name`/`shortName`; emitting them would feed the translation table
   with new strings, so they are left out until FGA needs them.
+- **Servant profile data**: beyond the costume names, the JP lore export
+  carries each servant's `cv`, `illustrator`, `stats`, `comments` and voice
+  lines under `profile`; none of it is emitted.
 - **Command codes / other entity types** ( Atlas also exports
   `nice_command_code.json`) would follow the same pattern if needed.
