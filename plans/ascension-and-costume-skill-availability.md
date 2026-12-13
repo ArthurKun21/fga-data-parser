@@ -480,3 +480,139 @@ depends on unlock thresholds.
 - Protobuf and JSON agree on `costumes` for all 479 JP servants.
 - Size: `servant_data.pb` +0.26 % (1,749,851 → 1,754,467 bytes), `servant_data.json`
   +1.38 % (3,738,893 → 3,790,527 bytes).
+
+## Follow-up: documentation — ascensions, costumes and Laplace
+
+**Context.** Everything the parser knows about ascensions and costumes is spread over
+five subsections of `docs/fga_data_parser.md` (`transformServant svals`, "Form/costume-
+gated skills and NPs", "Ascensions, costumes and stage availability", "Noble Phantasm
+transforms", "Alternate forms") and three plan documents, and all of it describes only the
+parser's side. Nothing explains the stage model end to end, teaches a consumer how to use
+the fields, or records how Chaldea's battle simulator Laplace handles the same problem —
+the reference the design was checked against.
+
+**Decisions (user):** a new document is the single home for the topic and the existing
+detail moves out of `fga_data_parser.md`, which keeps a summary and a pointer; the Laplace
+part is a section of that document; this plan is recorded here before the docs are
+written.
+
+**`docs/ascension_and_costume.md`.** House style: prose wrapped at 80 columns (tables
+excepted), `-` bullets with bold lead-ins, tables for enumerable facts, fenced blocks for
+JSON and recipes, plain "see docs/…" references. Chaldea is cited by file path and symbol
+with line ranges, pinned to commit `99989d0` (cloned).
+
+1. **The short version** — the stage model and its fields in a few bullets.
+2. **Concepts** — ascensions vs the internal `limitCount`; the 1–3 battle-sprite stages;
+   the three costume ids and which field uses which; one stage at a time (ascension or
+   costume); gates vs unlock thresholds; kits and forms.
+3. **Where the data comes from** — the exports, the `faces` key sets, `profile.costume`
+   and why one JP download serves every region, the `ascensionAdd` costume maps and their
+   two key spaces, and what Atlas does not serve (`mstSvtCostume`).
+4. **How the parser builds it** — `build_servants` in order, plus a worked Melusine
+   example from raw condition to output field.
+5. **The rules in detail** — gates (shape, skill vs NP sources, the `npSvts` gotcha,
+   `condGroup` semantics, affected servants per region); unlock thresholds; the per-slot
+   resolution with its expected-output table; costume ids and the lore link;
+   `Servant.costumes` and the kit-tie rule; failure modes and edge cases.
+6. **Transforms and alternate forms** — `transformServant` svals; the full inventory (10
+   functions on 8 servants); what a transform does to the stage; NP transforms;
+   `alternate_forms_id`.
+7. **Special servants** — Melusine; Mash with a table of all nine costumes; U-Olga Marie,
+   Ptolemaios, Elisabeth; Typhon (CN); Jekyll & Hyde, Prelati, Flora, Aoko.
+8. **Output reference** — every stage-related field with its proto number and the meaning
+   of empty/0.
+9. **Consumer guide** — resolving a stage, following a transform, costume-first lookup,
+   sprite-stage fallback, story costumes, regions.
+10. **How Chaldea's Laplace handles stages** — one `limitCount` for ascensions and
+    costumes; every place it is set; the kit of a stage (grouping, `svtLimitHides`,
+    preselection); the other stage-dependent attributes; Chaldea's stage→display
+    mappings; `transformAlly` step by step with the Melusine example; where Laplace is
+    asymmetric or stale; the other places stages appear (detail tabber, NP-damage
+    ranking, faker, upload validation); a mapping table Laplace ↔ `servant_data`.
+11. **Verifying the data** — the jq recipes used while writing.
+12. **Related reading.**
+
+**`docs/fga_data_parser.md`.** Remove the five subsections whose content moves; put a
+short "Stages: ascensions, costumes and transforms" summary where the first of them was;
+repoint the two inline references to the old section name; add one pointer to the
+schema-decisions bullets. The lore-export section, the schema bullets and the future
+ideas stay.
+
+**`README.md` / `AGENTS.md`.** Add the new document to the README "Docs" list and to the
+"See … before changing behavior" sentence in AGENTS.md.
+
+**Verify.** Tree still green (pytest, ruff); every table re-checked against the current
+five-region outputs; every `path:line` in the Laplace section checked against the Chaldea
+checkout at `99989d0`; the move is lossless (distinctive phrases of the removed sections
+found in the new document, only the summary left behind); references resolve; prose lines
+≤ 80 columns.
+
+**Implementation notes.** Implemented as planned:
+`docs/ascension_and_costume.md` (1,002 lines, twelve sections) is the single
+home; `docs/fga_data_parser.md` went from 505 to 321 lines — the five
+subsections (211 lines) are replaced by a summary ("Stages: ascensions,
+costumes and transforms") with three pointers; `README.md` and `AGENTS.md`
+name the new document. Re-checking the first draft against today's data and
+the Chaldea source corrected the statements below.
+
+**Corrections found while verifying.**
+
+- The committed text had gone stale: 30 servants (not 29) gate their 3rd skill
+  on `4`, and in JP both of Hyde's NPs (600711, 600712) and 106000's 106099
+  are empty, not only 600711.
+- Siegfried 100800's slot-3 skills sit at `condLimitCount` 0 — a second
+  exception to "skill N unlocks at ascension N" besides Mash.
+- `faces.costume` is the superset of the other asset groups: Francesca Prelati
+  505700 and Hyde 600710 have a costume face with no `chara_graph` entry.
+- `ascensionAdd` costume maps: battle names on 9 servants, servant names on 2,
+  detail names on 3, NP names/file/ruby on 5; the Paladin overrides are
+  `overwriteRarity`/`Cost`/`ExpType`/`AtkBase`/`AtkMax`/`HpBase`/`HpMax`/
+  `ClassPassive` keyed 17/19/20; `attribute` is overridden by Mash's three
+  Paladin costumes (to `human`); trait overrides (`individuality`) are common —
+  56 costumes on 47 servants — not Melusine-only. `individuality2`, which
+  Laplace reads, is a Chaldea dataset field, not an Atlas one.
+- Elisabeth 306200 is the No. 457 servant (JP and CN only), not the original
+  Lancer 300500; U-Olga Marie 4000100 is JP/CN only too; Typhon 2801100 does
+  not exist in TW/KR/NA. NA has 7 of Mash's 14 gated entries, TW 13.
+- The `questClear` half paired with a costume gate belongs to Mash's
+  strengthened Ortinacos skills 744450/2162350, not to Ordeal Call quests.
+- Chaldea's `svtLimitHides` has no row for Elisabeth 306200, so Laplace offers
+  all three of her NPs in every ascension — a fourth place where the list is
+  behind the data, next to Mash's costume 20 and the story variants 18/19.
+  Its `-1` rows are the all-servants one (append passives only) and 106000
+  (hides NP 106099).
+- Laplace code: the rank-up provision in `fromPlayerSvtData` is the slot's
+  whole *grouped* list plus the `script.skillRankUp` ids — the hide-list is
+  not applied there; the 0–4 clamp of the battle-sim default is
+  `PlayerSvtDefaultData.validate()` (`lib/models/userdata/battle.dart:755`),
+  not `user.dart:178`; `SvtPlan.validate()` is `userdata.dart:608-612`; the
+  NP-damage ranking adds a no-skill-3 variant for Ptolemaios in every
+  ascension; the hard-coded Mash tab groups leave costume 20 out;
+  `ascendIcon`'s 0 → first-face fallback is `servant.dart:596`.
+
+**Verification.**
+
+- `uv run pytest`: 191 passed; `ruff check` / `ruff format --check` clean
+  (docs only).
+- Facts: `/tmp/fga-verify/doc_facts.py` (counts, tables, raw, lore, mst,
+  const, regions) against the five outputs and the cached exports — all
+  checks pass after the corrections. `voicePrefix.costume` is confirmed a
+  voice index (0 for many costumes, 2 for 106400's), so the lore export
+  remains the only asset → costume-id link. `mstSvtCostume`
+  (`fgo-game-data/master/`): 156 JP records, `supportBaseLimitCount` 1/2/3 on
+  65 (Mash's costume 20 carries 17); `groupIndex` 1 = Melusine's dragon
+  costume + the three Ortinacos, 2 = the Paladin kit.
+- Citations: `/tmp/fga-verify/cite_check.py` — 88 distinct `path:line`
+  citations, every file present and every range in bounds at `99989d0`; both
+  quoted Dart snippets are verbatim and all five stage → display tables equal
+  the code.
+- Lossless move: `/tmp/fga-verify/doc_structure.py` — 141 code tokens, 53
+  numbers and 35 hyphenated/CamelCase words in the 211 removed lines; the few
+  not found verbatim are rewordings (line ranges split, hide rows
+  reformatted). References resolve; no prose line over 80 columns in the new
+  document; no numbered lists.
+- The four jq recipes printed in the document run as written;
+  `compare_hides.py` reports the same 3 real disagreements (Mash's story
+  costumes 18 and 19) and nothing else beyond unlock thresholds.
+- `git status`: `README.md`, `AGENTS.md`, `docs/fga_data_parser.md` and this
+  file modified, `docs/ascension_and_costume.md` new; nothing staged.
