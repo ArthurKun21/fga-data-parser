@@ -23,6 +23,11 @@ write `.{region}`-suffixed JSON only, which feed the translation join in
 fgo-translate (see docs/fgo_translate.md). Both entry points are console
 scripts: `fga-data-parser` and `fgo-translate`.
 
+One export is JP-only: `nice_servant_lore.json` (~92 MB) supplies the costume
+id of every costume asset (see "Ascensions, costumes and stage availability"
+below). Costume ids are region-independent master data and JP is the superset,
+so it is downloaded once per run and reused for every region.
+
 ## Atlas data-format knowledge (hard-won, do not re-derive)
 
 ### Noble Phantasm card encoding changed to numeric IDs
@@ -49,6 +54,18 @@ by the playable-type check before flag parsing ever sees it.
 sub-dicts keyed by stage: `ascension` (always), `costume` (when costumes
 exist), `transformGroup` (only seen under `faces`, for transform servants like
 Prelati — captured as `transform_group` on the shared `ServantAssetGroup`).
+
+The maps are emitted verbatim, and their keys differ by group:
+
+- `faces` / `charaGraph` `ascension`: keys `1`–`4`, the four ascensions.
+- `commands` / `status` `ascension`: keys `1`–`3` only — they are
+  battle-sprite stages, and ascension 4 reuses stage 3 (Chaldea's
+  `limitCountToStage` is `{0:1, 1:2, 2:2, 3:3, 4:3}`). Consumers looking these
+  two groups up by ascension need that fallback; the parser does not backfill.
+- `costume`: keyed by the costume's `battleCharaId` (e.g. Mash's Ortenaus is
+  `800140`), not by the costume id skills are gated by — see "Ascensions,
+  costumes and stage availability".
+- `faces.costume` keys always equal `charaGraph.costume` keys.
 
 **Special case:** servants with `collection_no == 0` (not yet obtainable —
 e.g. Prelati, Jekyll & Hyde, Flora, Aozaki Aoko at build time) get an empty
@@ -92,6 +109,14 @@ transform skills target the owning servant (Ptolemaios, Melusine); the Prelati
 pair (505600/505700) transform into each other. The skill's `priority` (the
 ascension its slot belongs to) is not part of the model anymore.
 
+`SetLimitCount` is the game's internal limitCount (0–4); `TransformDetail.ascension`
+carries it converted to the 1–4 ascension key the asset maps use
+(`skill.LIMIT_COUNT_ASCENSION`, see "Ascensions, costumes and stage
+availability"). `0` means the transform keeps the current ascension: either
+`UseUserSpecifiedLimitCount: 1` (the Prelati pair) or no `SetLimitCount` at all
+(the Flora pair and every NP transform). In practice only Ptolemaios'
+back-transform differs from the raw value (`SetLimitCount: 1` → ascension 2).
+
 ### Command NP type changes
 
 `commandTypeSelfTreasureDevice` functions come as one player-team base plus
@@ -127,7 +152,9 @@ releaseConditions at all); NPs gate through `noblePhantasms[].releaseConditions`
 of all such conditions into `locked` gate entries — `{"costume": limitCount}` for
 costume stages (11+) and `{"ascension": limitCount}` for ascension stages (0–4),
 sorted by limitCount, `[]` = ungated — so ungated base kits and gated variants that
-share a `num` stay distinguishable by id + gate list.
+share a `num` stay distinguishable by id + gate list. `locked` is the raw view
+(its costume side is the Atlas costume id); the stages an entry is *usable* in
+are resolved from it into `ascensions` / `costumes` — see the next section.
 
 Semantics: conditions are OR'd across `skillSvts`/`npSvts` entries; within one entry's
 list, same-`condGroup` conditions are AND'd — observed only as costume + `questClear`
@@ -136,15 +163,97 @@ pairs (Mash's Ordeal Call skills), whose quest-clear half is ignored.
 still carries (Mash NP 800105 shows only costume 13 top-level; npSvts has {12, 13}),
 so both sources must be scanned.
 
-Affected servants in JP data (as of 2026-10): Mash 800100 (9 skills, 5 NPs — Ortenaus/
+Affected servants in JP data (as of 2026-12): Mash 800100 (9 skills, 5 NPs — Ortenaus/
 Paladdin/swimsuit stages 12, 13, 17–20), Melusine 304800 (skill 888575, NP 304802 —
 dragon ascension 3 OR costume 13), Ptolemaîos 205000 (skill 2281675, NP 205002 —
 ascension 3), Elisabeth Báthory 306200 (NPs 306202/306204 — ascension 3), U-Olga Marie
-4000100 (all 3 skills — ascension 3). Deliberately uncaptured: every other
+4000100 (all 3 skills — ascension 3). No other servant has a single such condition,
+and every ascension gate in the file is exactly `condNum: 3`. Regions differ:
+CN's Typhon Ephemeros 2801100 carries an ascension-gated skill-3 variant that JP
+does not have yet. Deliberately uncaptured: every other
 release-condition mechanism — `questClear`/`svtLimit` inside these lists (like the
 button `conds` above) and the unrelated `releaseConditions` under `extraPassive`,
 `skillAdd`, `classPassive`, `overwrites` and `script.overwriteClassImageId`
 (shopFlagOn, dates, exchange types — no `equipWithTargetCostume` there).
+
+### Ascensions, costumes and stage availability
+
+FGA resolves a servant's skills by ascension and costume, so `Skill` and
+`NoblePhantasm` carry `ascensions` / `costumes`: the stages the entry is usable
+in, keyed exactly like the servant's assets — ascensions are the keys of
+`assets.faces.ascension` (1–4), costumes the keys of `assets.faces.costume`.
+Mystic-code skills have neither and carry empty lists.
+
+**Ascension numbering.** The game counts five internal limitCounts for four
+ascensions (5★ level caps 50/60/70/80/90 = `ascensionAdd.lvMax` keyed 0–4); the
+2nd ascension spans two of them and the 4th is the final one:
+
+| ascension (asset key) | 1 | 2 | 3 | 4 |
+| --- | --- | --- | --- | --- |
+| internal limitCount | 0 | 1, 2 | 3 | 4 |
+
+Evidence: Melusine's skill text 「第1・第2段階の姿の時…第3段階の姿に変貌」 comes
+with `SetLimitCount: 3`, U-Olga Marie's `ascensionAdd` name/attribute overrides
+are keyed `3` and `4`, and Chaldea's `limitCountToDispLimitCount` is the same
+table (`skill.LIMIT_COUNT_ASCENSION` / `pipeline.ASCENSION_MAX_LIMIT_COUNT`).
+
+**Unlock ascension** is the skill-level `condLimitCount` (it always equals the
+servant's own `skillSvts` row): a skill unlocks in every ascension whose
+limitCount reaches it. Skills 1/2/3 use 0/1/3 — the familiar "skill N unlocks
+at ascension N" — but it is read from the data, not assumed: 29 servants gate
+their 3rd skill on `4` (final ascension only, e.g. 102200), and Mash uses `0`
+on skill 2 and `2` on skill 3.
+
+**Resolution** (`pipeline._resolve_stages`, per slot `num`, identically for
+skills and NPs — NPs carry no `condLimitCount`, so they have no threshold):
+
+- a gated entry is usable exactly where one of its gates applies: an ascension
+  gate `k` in every ascension whose limitCount reaches `k` — so gate 3 covers
+  3 *and* 4, "the 4th follows the 3rd" — and a costume gate in that costume;
+- an ungated entry wherever it is unlocked **and no slot sibling is gated**,
+  so a gated kit replaces the base kit instead of adding to it;
+- costumes sit at the final ascension, so unlock thresholds are not applied
+  to them.
+
+This reproduces, from Atlas data alone, the hand-maintained hide-list Chaldea
+ships in its own dataset for exactly these servants (`ConstData.svtLimitHides`)
+— checked against it for Mash, Melusine, Ptolemaios and U-Olga Marie. JP
+spot-checks (`ascensions` / `costumes`):
+
+| Servant | Entry | ascensions | costumes |
+| --- | --- | --- | --- |
+| 100100 | skills num 1 / 2 / 3 | `[1,2,3,4]` / `[2,3,4]` / `[3,4]` | `[100130]` each |
+| 102200 | 212450 (num 3, `condLimitCount` 4) | `[4]` | `[]` |
+| 4000100 | base kit 2516650 / 2517450 / 2518650 | `[1,2]` / `[2]` / `[]` | `[4000130]` |
+| 4000100 | gated kit 2512650 / 2513450 / 2514650 | `[3,4]` | `[]` |
+| 304800 | 888550 / 888575 | `[]` / `[3,4]` | `[304830,304840]` / `[304850]` |
+| 304800 | NP 304801 / 304802 | `[1,2]` / `[3,4]` | `[304830,304840]` / `[304850]` |
+| 205000 | 2281650 / 2281675 | `[]` / `[3,4]` | `[]` |
+| 306200 | NP 306201 / 306202, 306204 | `[1,2]` / `[3,4]` | `[]` |
+| 800100 | 1000, 2000 / 133000 / 236000 | `[1,2,3,4]` / `[2,3,4]` / `[3,4]` | `[800130,800160,800170]` |
+| 800100 | the 9 costume skills | `[]` | their gate costumes |
+| 800100 | NPs 800101, 800104 / 800105+800106 / 800107 / 800196 / 800197 | `[1,2,3,4]` / `[]` / `[]` / `[]` / `[]` | base 3 / `[800140,800150]` / `[800190,800210]` / `[800151]` / `[800200]` |
+
+Two rows deserve a note. A base skill that only unlocks where its gated
+sibling already took over ends up with `ascensions: []` — U-Olga Marie's base
+3rd skill and Melusine's transform skill are never usable in a plain
+ascension. The latter is still usable in her costumes 11 and 12, which are
+her 1st/2nd-ascension looks as dresses (簡易霊衣：妖精騎士ランスロット), while
+costume 13 is the dragon look — exactly what the rule predicts. And NP `num`
+is 1 for every servant except 9 special entries (Mash's `8`, NP-type-change
+`97`/`98`); they resolve as ordinary ungated slots, so a consumer still picks
+the player-facing NP from slot 1, as Chaldea does.
+
+**Costume ids.** `equipWithTargetCostume condNum` 11+ is a costume *id*, while
+`assets.*.costume` is keyed by the costume's `battleCharaId` (`800140` …), and
+nothing in `nice_servant.json` links the two: `voicePrefix.costume` is a voice
+index, and there is no formula (Mash's costume 18 is `800151`, not `800180`).
+The link comes from `export/JP/nice_servant_lore.json` —
+`profile.costume[battleCharaId] = {id, battleCharaId, …}`, 154 costumes on 120
+servants as of 2026-12 (`pipeline.build_costume_ids`). A costume gate the
+export has no costume for raises instead of silently misplacing the slot.
+Costume assets the export lists no costume for — Hyde 600710 shares Jekyll's
+costume — belong to no gate, so ungated entries stay usable in them.
 
 ### Not-yet-live entries (empty `functions`)
 
@@ -221,13 +330,23 @@ for the same reason.
   (`SKILL_TARGET_UNSPECIFIED`, `CARD_TYPE_UNSPECIFIED`,
   `NOBLE_PHANTASM_TARGET_TRANSFORM`).
 - **`TransformDetail`** records the transform target's servant id (`target`,
-  from raw svals `Value`) and its ascension (`ascension`, from raw svals
-  `SetLimitCount`).
+  from raw svals `Value`) and its ascension (`ascension`: raw svals
+  `SetLimitCount` converted to the 1–4 ascension key the asset maps use, 0 =
+  the ascension is kept).
 - **`locked` on skills and NPs is a repeated `SkillLocked` message, not a flat
   int list or bool**: the game reuses the `equipWithTargetCostume` condType for
   plain ascension-form gates (Ptolemaîos, Elisabeth, U-Olga Marie), so each gate
   records which side it belongs to (`costume` for stages 11+, `ascension` for
-  0–4; the other side is 0/unset — the user-authored proto shape).
+  0–4; the other side is 0/unset — the user-authored proto shape). It is the
+  raw view; its costume side is the Atlas costume id.
+- **`ascensions` / `costumes` on skills and NPs are the resolved view** of
+  `locked`: plain `repeated int32` lists of the stages an entry is usable in,
+  in the key space of `ServantAssetGroup` (ascensions 1–4, costumes by
+  `battleCharaId`) so a consumer looks a stage up without any mapping of its
+  own. They are lists rather than an "unlocks at" number because a base kit
+  can be usable in the *lower* ascensions only (U-Olga Marie), and they are
+  shared by `NoblePhantasm` because the same gates swap NPs (Melusine's dragon
+  NP is Buster where the base one is Arts).
 - **NPs carry Atlas' resolved `detail`** (level-dependent values already
   filled in; the raw `unmodifiedDetail` keeps the `[{0}]` placeholders and is
   not emitted), mirroring the skill field.
@@ -260,5 +379,12 @@ for the same reason.
 - **`transformGroup`** currently only appears in `faces`; the field is on all
   four asset groups and will capture it elsewhere automatically if Atlas adds
   it.
+- **Craft-essence MLB skill gating**: CE skills carry a `condLimitCount` of 0
+  (always active, 3,345 skills) or 4 (max-limit-break only, 1,529 skills on 908
+  CEs as of 2026-12 — Chaldea's `CraftEssence.getActivatedSkills` selects on
+  it); `CraftEssenceSkill` does not distinguish them today.
+- **Costume names**: `profile.costume` in the lore export also has each
+  costume's `name`/`shortName`; emitting them would feed the translation table
+  with new strings, so they are left out until FGA needs them.
 - **Command codes / other entity types** ( Atlas also exports
   `nice_command_code.json`) would follow the same pattern if needed.
