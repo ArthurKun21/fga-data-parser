@@ -7,14 +7,24 @@ from typing import Any
 from rich.logging import RichHandler
 
 from .pb import craft_essences_to_bytes, mystic_codes_to_bytes, servants_to_bytes
-from .pipeline import build_craft_essences, build_mystic_codes, build_servants
+from .pipeline import (
+    build_costume_ids,
+    build_craft_essences,
+    build_mystic_codes,
+    build_servants,
+)
+from .servant import Servant
 from .utils import download_data, read_data, write_bytes, write_data
 
 logger = logging.getLogger(__name__)
 
 # All five game servers; JP first because it anchors the translation table.
 REGIONS = ("JP", "CN", "TW", "KR", "NA")
+# JP never requests this: its servants come from the lore export below, which
+# is the same data plus each servant's profile.
 SERVANT_URL = "https://api.atlasacademy.io/export/{region}/nice_servant.json"
+# JP only: costume ids are region-independent master data and JP is the superset.
+SERVANT_LORE_URL = "https://api.atlasacademy.io/export/JP/nice_servant_lore.json"
 MYSTIC_CODE_URL = "https://api.atlasacademy.io/export/{region}/nice_mystic_code.json"
 CRAFT_ESSENCE_URL = "https://api.atlasacademy.io/export/{region}/nice_equip.json"
 
@@ -63,10 +73,40 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     setup_logging(verbose=args.verbose)
 
+    jp_servants, costume_ids = _load_lore(
+        args.output_dir, force=args.force, with_servants="JP" in args.regions
+    )
+
     for region in args.regions:
-        _parse_region(args.output_dir, region, force=args.force)
+        _parse_region(
+            args.output_dir,
+            region,
+            force=args.force,
+            servants=jp_servants if region == "JP" else None,
+            costume_ids=costume_ids,
+        )
 
     return 0
+
+
+def _load_lore(
+    output_dir: Path, *, force: bool, with_servants: bool
+) -> tuple[list[Servant] | None, dict[int, dict[int, int]]]:
+    """The JP lore export, read once: the costume ids and, when wanted, the JP servants.
+
+    The export is nice_servant.json with a "profile" added to every servant, so it is
+    the only servant export JP needs; every region's costume ids come from it too.
+    """
+    lore_file = output_dir / "nice_servant_lore.json"
+    download_data(lore_file, SERVANT_LORE_URL, force=force)
+    raw_servants = read_data(lore_file)
+    costume_ids = build_costume_ids(raw_servants)
+    if not with_servants:
+        return None, costume_ids
+    for raw_servant in raw_servants:
+        # Voice lines are most of the profile; nothing reads them past this point.
+        raw_servant.pop("profile", None)
+    return build_servants(raw_servants, region="JP", costume_ids=costume_ids), costume_ids
 
 
 def _region_file(output_dir: Path, stem: str, region: str) -> Path:
@@ -88,10 +128,19 @@ def _write_proto(
     return pb_output
 
 
-def _parse_region(output_dir: Path, region: str, *, force: bool) -> None:
-    servant_file = _region_file(output_dir, "nice_servant", region)
-    download_data(servant_file, SERVANT_URL.format(region=region), force=force)
-    servants = build_servants(read_data(servant_file), region=region)
+def _parse_region(
+    output_dir: Path,
+    region: str,
+    *,
+    force: bool,
+    servants: list[Servant] | None,
+    costume_ids: dict[int, dict[int, int]],
+) -> None:
+    # JP's servants arrive prebuilt from the lore export (see _load_lore).
+    if servants is None:
+        servant_file = _region_file(output_dir, "nice_servant", region)
+        download_data(servant_file, SERVANT_URL.format(region=region), force=force)
+        servants = build_servants(read_data(servant_file), region=region, costume_ids=costume_ids)
     servant_output = _region_file(output_dir, "servant_data", region)
     write_data(servant_output, servants)
     servant_pb_output = _write_proto(servant_output, servants, servants_to_bytes, region=region)

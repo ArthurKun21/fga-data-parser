@@ -16,6 +16,7 @@ from fga_data_parser.pb import (
 from fga_data_parser.servant import (
     AppendPassive,
     AppendPassiveSkill,
+    Costume,
     NoblePhantasm,
     Servant,
     ServantAssetGroup,
@@ -58,6 +59,8 @@ def make_skill() -> Skill:
             ),
         ],
         locked=[SkillLocked(costume=12), SkillLocked(costume=13)],
+        ascensions=[3, 4],
+        costumes=[100130],
     )
 
 
@@ -90,6 +93,7 @@ def make_servant() -> Servant:
                 detail="Deal heavy damage to all enemies.",
                 card_type=CardType.BUSTER,
                 locked=[SkillLocked(costume=17), SkillLocked(costume=19)],
+                ascensions=[1, 2, 3, 4],
             )
         ],
         skills=[make_skill()],
@@ -105,6 +109,16 @@ def make_servant() -> Servant:
                     icon="append_icon.png",
                 ),
             )
+        ],
+        costumes=[
+            Costume(
+                battle_chara_id=100130,
+                costume_id=13,
+                ascensions=[3, 4],
+                skill_ids=[1],
+                np_ids=[100101],
+            ),
+            Costume(battle_chara_id=100131, costume_id=0, ascensions=[], skill_ids=[], np_ids=[]),
         ],
         alternate_forms_id=[600710],
     )
@@ -135,11 +149,16 @@ def test_servant_round_trip() -> None:
     assert np.card_type == common_pb2.CardType.BUSTER
     # The unset side of a gate round-trips as the proto default 0.
     assert [(lock.costume, lock.ascension) for lock in np.locked] == [(17, 0), (19, 0)]
+    assert np.ascensions == [1, 2, 3, 4]
+    # An empty stage list round-trips as absent on the wire.
+    assert np.costumes == []
 
     skill = servant.skills[0]
     assert skill.id == 1
     assert skill.cooldown == 7
     assert [(lock.costume, lock.ascension) for lock in skill.locked] == [(12, 0), (13, 0)]
+    assert skill.ascensions == [3, 4]
+    assert skill.costumes == [100130]
     assert [function.target for function in skill.functions] == [
         common_pb2.SkillTarget.CHOICE_2,
         common_pb2.SkillTarget.TARGET_ONE,
@@ -168,6 +187,29 @@ def test_servant_round_trip() -> None:
     assert append_passive.num == 1
     assert append_passive.skill.id == 3001000
     assert append_passive.skill.original_name == "Append Skill"
+
+    dragon, unregistered = servant.costumes
+    assert (
+        dragon.battle_chara_id,
+        dragon.costume_id,
+        dragon.ascensions,
+        dragon.skill_ids,
+        dragon.np_ids,
+    ) == (100130, 13, [3, 4], [1], [100101])
+    # The zero costume id and the empty lists round-trip as the proto defaults.
+    assert (unregistered.battle_chara_id, unregistered.costume_id) == (100131, 0)
+    assert list(unregistered.ascensions) == []
+    assert list(unregistered.skill_ids) == []
+    assert list(unregistered.np_ids) == []
+
+
+def test_servant_without_costumes_round_trips() -> None:
+    servant = make_servant()
+    servant.costumes = []
+
+    parsed = servant_pb2.ServantList.FromString(servants_to_bytes([servant]))
+
+    assert list(parsed.servants[0].costumes) == []
 
 
 def test_transform_without_payload_is_unset() -> None:

@@ -16,8 +16,12 @@ uv run fga-data-parser
 ```
 
 This downloads the raw servant, mystic code, and craft essence data for all
-game regions (JP, CN, TW, KR, NA), caches it next to the generated files, and
-writes (JSON for humans, protobuf for applications):
+game regions (JP, CN, TW, KR, NA) and caches it next to the generated files.
+JP servants come from the lore export, which is the plain servant export plus
+each servant's profile; it also links costume ids to costume assets for every
+region, so each servant's `costumes` carry their ascension tie and the skill
+and NP ids usable in them. It writes (JSON for humans, protobuf for
+applications):
 
 - `servant_data.json` / `servant_data.pb`
 - `mystic_code_data.json` / `mystic_code_data.pb`
@@ -62,6 +66,7 @@ text, like the Chaldea app does.
 ## Docs
 
 - [docs/fga_data_parser.md](./docs/fga_data_parser.md) — Atlas data-format knowledge, schema decisions, future ideas
+- [docs/ascension_and_costume.md](./docs/ascension_and_costume.md) — the stage model behind skill/NP `ascensions` and `costumes`, transforms, and how Chaldea's Laplace handles stages
 - [docs/fgo_translate.md](./docs/fgo_translate.md) — how Chaldea's translation system works and how we reproduce it
 
 ## Development

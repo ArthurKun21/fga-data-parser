@@ -1,3 +1,4 @@
+import logging
 from typing import Any
 
 import pytest
@@ -11,14 +12,27 @@ from fga_data_parser.enums import (
     SkillTarget,
 )
 from fga_data_parser.mystic_code import Assets
-from fga_data_parser.pipeline import build_craft_essences, build_mystic_codes, build_servants
+from fga_data_parser.pipeline import (
+    ASCENSION_MAX_LIMIT_COUNT,
+    build_costume_ids,
+    build_craft_essences,
+    build_mystic_codes,
+    build_servants,
+)
 from fga_data_parser.servant import (
     AppendPassive,
     AppendPassiveSkill,
+    Servant,
     ServantAssetGroup,
     ServantAssets,
 )
-from fga_data_parser.skill import Choice2Detail, ScriptFunction, Skill, SkillLocked
+from fga_data_parser.skill import (
+    LIMIT_COUNT_ASCENSION,
+    Choice2Detail,
+    ScriptFunction,
+    Skill,
+    SkillLocked,
+)
 
 
 def make_servant(**overrides: Any) -> dict[str, Any]:
@@ -153,6 +167,63 @@ def skill_svts_entry(svt_id: int, release_conditions: list[dict[str, Any]]) -> d
     }
 
 
+# Costume ids of the stage_servant fixture and the asset keys they resolve to.
+COSTUME_IDS = {100100: {12: 100120, 13: 100130}}
+
+
+def stage_servant(**overrides: Any) -> dict[str, Any]:
+    """The fixture servant with all four ascensions and two costumes to resolve against."""
+    return make_servant(
+        extraAssets={
+            "faces": {
+                "ascension": {str(number): f"face_{number}.png" for number in (1, 2, 3, 4)},
+                "costume": {str(key): f"face_{key}.png" for key in COSTUME_IDS[100100].values()},
+            }
+        },
+        **overrides,
+    )
+
+
+def stage_skill(
+    skill_id: int,
+    num: int,
+    *,
+    cond_limit_count: int = 0,
+    gates: list[int] | None = None,
+) -> dict[str, Any]:
+    """A live skill of the fixture servant; gates are equipWithTargetCostume condNums."""
+    conditions = [costume_condition(gate) for gate in gates or []]
+    return {
+        "id": skill_id,
+        "num": num,
+        "name": "Skill",
+        "detail": "Detail.",
+        "icon": "icon.png",
+        "coolDown": [8],
+        "script": {},
+        "functions": live_functions(),
+        "condLimitCount": cond_limit_count,
+        "skillSvts": [skill_svts_entry(100100, conditions)],
+    }
+
+
+def _stages(entries: list[Skill]) -> list[tuple[int, list[int], list[int]]]:
+    return [(entry.id, entry.ascensions, entry.costumes) for entry in entries]
+
+
+def _costumes(servant: Servant) -> list[tuple[int, int, list[int], list[int], list[int]]]:
+    return [
+        (
+            costume.battle_chara_id,
+            costume.costume_id,
+            costume.ascensions,
+            costume.skill_ids,
+            costume.np_ids,
+        )
+        for costume in servant.costumes
+    ]
+
+
 def test_filters_out_non_playable_servants() -> None:
     servants = build_servants([make_servant(type="enemy"), make_servant(id=2)])
 
@@ -216,7 +287,7 @@ def test_np_collects_stage_locks_from_top_level_and_np_svts() -> None:
         ],
     }
 
-    (servant,) = build_servants([make_servant(noblePhantasms=[raw_np])])
+    (servant,) = build_servants([stage_servant(noblePhantasms=[raw_np])], costume_ids=COSTUME_IDS)
 
     assert servant.nps[0].locked == [SkillLocked(costume=12), SkillLocked(costume=13)]
 
@@ -232,7 +303,7 @@ def test_np_collects_stage_locks_without_np_svts() -> None:
         "releaseConditions": [costume_condition(3), costume_condition(13, cond_group=1)],
     }
 
-    (servant,) = build_servants([make_servant(noblePhantasms=[raw_np])])
+    (servant,) = build_servants([stage_servant(noblePhantasms=[raw_np])], costume_ids=COSTUME_IDS)
 
     assert servant.nps[0].locked == [SkillLocked(ascension=3), SkillLocked(costume=13)]
 
@@ -611,7 +682,7 @@ def test_skill_collects_costume_locks() -> None:
         ],
     }
 
-    (servant,) = build_servants([make_servant(skills=[raw_skill])])
+    (servant,) = build_servants([stage_servant(skills=[raw_skill])], costume_ids=COSTUME_IDS)
 
     assert servant.skills[0].locked == [SkillLocked(costume=12), SkillLocked(costume=13)]
 
@@ -633,9 +704,363 @@ def test_skill_collects_locks_across_cond_groups() -> None:
         ],
     }
 
-    (servant,) = build_servants([make_servant(skills=[raw_skill])])
+    (servant,) = build_servants([stage_servant(skills=[raw_skill])], costume_ids=COSTUME_IDS)
 
     assert servant.skills[0].locked == [SkillLocked(ascension=3), SkillLocked(costume=13)]
+
+
+@pytest.mark.parametrize(
+    ("num", "cond_limit_count", "ascensions"),
+    [
+        (1, 0, [1, 2, 3, 4]),
+        (2, 1, [2, 3, 4]),
+        (3, 3, [3, 4]),
+        # 30 servants unlock their 3rd skill only at the final ascension.
+        (3, 4, [4]),
+        # Mash's 3rd skill unlocks at the 2nd ascension.
+        (3, 2, [2, 3, 4]),
+    ],
+)
+def test_skills_unlock_at_their_cond_limit_count(
+    num: int, cond_limit_count: int, ascensions: list[int]
+) -> None:
+    raw_skill = stage_skill(1, num, cond_limit_count=cond_limit_count)
+
+    (servant,) = build_servants([stage_servant(skills=[raw_skill])], costume_ids=COSTUME_IDS)
+
+    # Without a gated sibling the skill is usable in every costume as well.
+    assert (servant.skills[0].ascensions, servant.skills[0].costumes) == (
+        ascensions,
+        [100120, 100130],
+    )
+
+
+def test_ascension_tables_are_two_views_of_one_mapping() -> None:
+    assert sorted(LIMIT_COUNT_ASCENSION) == [0, 1, 2, 3, 4]
+    for ascension, max_limit_count in ASCENSION_MAX_LIMIT_COUNT.items():
+        reached = [
+            limit_count
+            for limit_count, mapped in LIMIT_COUNT_ASCENSION.items()
+            if mapped == ascension
+        ]
+
+        assert max(reached) == max_limit_count
+
+
+def test_ascension_gated_kit_replaces_the_base_kit() -> None:
+    # U-Olga Marie-shaped: both kits carry the usual 0/1/3 unlock thresholds
+    # and the gated one takes over from ascension 3 on - the 4th follows.
+    unlocks = ((1, 0), (2, 1), (3, 3))
+    base = [stage_skill(num, num, cond_limit_count=cond) for num, cond in unlocks]
+    gated = [stage_skill(num + 3, num, cond_limit_count=cond, gates=[3]) for num, cond in unlocks]
+
+    (servant,) = build_servants([stage_servant(skills=base + gated)], costume_ids=COSTUME_IDS)
+
+    assert _stages(servant.skills) == [
+        (1, [1, 2], [100120, 100130]),
+        (2, [2], [100120, 100130]),
+        # The base 3rd skill only unlocks where the gated one already took over.
+        (3, [], [100120, 100130]),
+        (4, [3, 4], []),
+        (5, [3, 4], []),
+        (6, [3, 4], []),
+    ]
+    # Both costumes keep the base kit, the one of the 1st and 2nd ascensions.
+    assert _costumes(servant) == [
+        (100120, 12, [1, 2], [1, 2, 3], [100101]),
+        (100130, 13, [1, 2], [1, 2, 3], [100101]),
+    ]
+
+
+def test_ascension_and_costume_gates_combine() -> None:
+    # Melusine-shaped: the dragon skill covers the dragon ascensions OR
+    # costume 13, and the base skill keeps the remaining costume.
+    base = stage_skill(1, 3, cond_limit_count=3)
+    gated = stage_skill(2, 3, cond_limit_count=3, gates=[3, 13])
+
+    (servant,) = build_servants([stage_servant(skills=[base, gated])], costume_ids=COSTUME_IDS)
+
+    assert _stages(servant.skills) == [(1, [], [100120]), (2, [3, 4], [100130])]
+    # Costume 12 has the kit of the 1st/2nd ascensions, the dragon costume that
+    # of the 3rd/4th.
+    assert _costumes(servant) == [
+        (100120, 12, [1, 2], [1], [100101]),
+        (100130, 13, [3, 4], [2], [100101]),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("gate", "gated_ascensions", "base_ascensions", "flagged"),
+    [
+        # Only gate 3 occurs in Atlas data; 4 reads the same either way.
+        (3, [3, 4], [1, 2], False),
+        (4, [4], [1, 2, 3], False),
+        # 0-2 have never been seen and are read like 3, from that ascension on.
+        (0, [1, 2, 3, 4], [], True),
+        (1, [2, 3, 4], [1], True),
+        (2, [2, 3, 4], [1], True),
+        # 5-10 is neither an ascension nor a costume id: no ascension reaches it.
+        (5, [], [1, 2, 3, 4], True),
+        (10, [], [1, 2, 3, 4], True),
+    ],
+)
+def test_unseen_ascension_gates_are_resolved_and_flagged(
+    gate: int,
+    gated_ascensions: list[int],
+    base_ascensions: list[int],
+    flagged: bool,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    base = stage_skill(1, 1)
+    gated = stage_skill(2, 1, gates=[gate])
+
+    with caplog.at_level(logging.WARNING, logger="fga_data_parser.pipeline"):
+        (servant,) = build_servants([stage_servant(skills=[base, gated])], costume_ids=COSTUME_IDS)
+
+    # The output does not depend on the warning: the rule is applied as is.
+    assert _stages(servant.skills) == [
+        (1, base_ascensions, [100120, 100130]),
+        (2, gated_ascensions, []),
+    ]
+    message = f"Servant 100100: entry 2 is gated to ascension limitCount {gate}"
+    assert (message in caplog.text) is flagged
+
+
+def test_costume_gated_kit_replaces_the_base_kit_in_that_costume() -> None:
+    # Mash-shaped: each costume skill owns its costume only, and the base
+    # skill keeps the plain ascensions and every costume without a gated sibling.
+    raw_servant = make_servant(
+        extraAssets={
+            "faces": {
+                "ascension": {
+                    "1": "face_1.png",
+                    "2": "face_2.png",
+                    "3": "face_3.png",
+                    "4": "face_4.png",
+                },
+                "costume": {
+                    "100110": "face_110.png",
+                    "100120": "face_120.png",
+                    "100130": "face_130.png",
+                },
+            }
+        },
+        skills=[
+            stage_skill(1, 1),
+            stage_skill(2, 1, gates=[12]),
+            stage_skill(3, 1, gates=[13]),
+            stage_skill(4, 3, cond_limit_count=2, gates=[12]),
+        ],
+    )
+
+    (servant,) = build_servants(
+        [raw_servant], costume_ids={100100: {11: 100110, 12: 100120, 13: 100130}}
+    )
+
+    assert _stages(servant.skills) == [
+        (1, [1, 2, 3, 4], [100110]),
+        (2, [], [100120]),
+        (3, [], [100130]),
+        # Costumes sit at the final ascension, so unlock thresholds do not apply.
+        (4, [], [100120]),
+    ]
+    # Kits swap between costumes, so no ascension shares any costume's kit.
+    assert _costumes(servant) == [
+        (100110, 11, [], [1], [100101]),
+        (100120, 12, [], [2, 4], [100101]),
+        (100130, 13, [], [3], [100101]),
+    ]
+
+
+def test_np_ascension_gates_replace_the_base_np() -> None:
+    # Elisabeth Báthory-shaped: the ascension-3 noble Phantasms replace the base one.
+    raw_nps = [
+        {"id": 1, "num": 1, "name": "Base", "card": "1", "functions": live_functions()},
+        {
+            "id": 2,
+            "num": 1,
+            "name": "Ascension 3",
+            "card": "2",
+            "functions": live_functions(),
+            "releaseConditions": [costume_condition(3)],
+        },
+        {
+            "id": 3,
+            "num": 1,
+            "name": "Ascension 3, strengthened",
+            "card": "2",
+            "functions": live_functions(),
+            "releaseConditions": [costume_condition(3)],
+        },
+    ]
+
+    (servant,) = build_servants([stage_servant(noblePhantasms=raw_nps)], costume_ids=COSTUME_IDS)
+
+    # The ascension-gated pair takes no costume, so the base one keeps them all.
+    assert _stages(servant.nps) == [
+        (1, [1, 2], [100120, 100130]),
+        (2, [3, 4], []),
+        (3, [3, 4], []),
+    ]
+
+
+def test_np_costume_gates_replace_the_base_np() -> None:
+    # Mash-shaped: the Ortenaus noble Phantasms exist in their costumes only,
+    # while an off-slot one (her num 8) has no sibling and stays everywhere.
+    raw_nps = [
+        {"id": 1, "num": 1, "name": "Lord Chaldeas", "card": "2", "functions": live_functions()},
+        {
+            "id": 2,
+            "num": 1,
+            "name": "Mold Camelot",
+            "card": "1",
+            "functions": live_functions(),
+            "releaseConditions": [costume_condition(12), costume_condition(13)],
+        },
+        {"id": 3, "num": 8, "name": "Paradigm Port", "card": "1", "functions": live_functions()},
+    ]
+
+    (servant,) = build_servants([stage_servant(noblePhantasms=raw_nps)], costume_ids=COSTUME_IDS)
+
+    assert _stages(servant.nps) == [
+        (1, [1, 2, 3, 4], []),
+        (2, [], [100120, 100130]),
+        (3, [1, 2, 3, 4], [100120, 100130]),
+    ]
+    assert _costumes(servant) == [
+        (100120, 12, [], [], [2, 3]),
+        (100130, 13, [], [], [2, 3]),
+    ]
+
+
+def test_ascensions_follow_the_face_asset_keys() -> None:
+    raw_servant = make_servant(
+        extraAssets={"faces": {"ascension": {"2": "face_2.png", "3": "face_3.png"}}},
+        skills=[stage_skill(1, 1)],
+    )
+
+    (servant,) = build_servants([raw_servant])
+
+    assert servant.skills[0].ascensions == [2, 3]
+
+
+def test_ascensions_fall_back_to_all_four_without_face_assets() -> None:
+    raw_servant = make_servant(extraAssets={"faces": {}}, skills=[stage_skill(1, 1)])
+
+    (servant,) = build_servants([raw_servant])
+
+    assert servant.skills[0].ascensions == [1, 2, 3, 4]
+
+
+def test_unknown_ascension_asset_key_raises() -> None:
+    # The game has no limitCount for a fifth ascension, so nothing could say
+    # which skills it unlocks: fail loudly instead of resolving against it.
+    raw_servant = make_servant(
+        extraAssets={"faces": {"ascension": {"1": "face_1.png", "5": "face_5.png"}}},
+        skills=[stage_skill(1, 1)],
+    )
+
+    with pytest.raises(ValueError, match="Unknown ascension: 5"):
+        build_servants([raw_servant])
+
+
+def test_costume_gate_without_costume_assets_raises() -> None:
+    gated_skill = stage_skill(1, 1, gates=[12])
+
+    # The costume assets exist, but without the lore export the gate has no
+    # costume to resolve to; the reverse (no costume assets) fails the same way.
+    with pytest.raises(ValueError, match="Servant 100100: entry 1 is gated to costume id"):
+        build_servants([stage_servant(skills=[gated_skill])])
+    with pytest.raises(ValueError, match="Servant 100100: entry 1 is gated to costume id"):
+        build_servants([make_servant(skills=[gated_skill])], costume_ids=COSTUME_IDS)
+
+
+def test_costume_assets_unknown_to_the_lore_export_stay_usable() -> None:
+    # Hyde-shaped: the costume is registered under Jekyll only, yet Hyde has
+    # its costume assets and nothing is gated to them.
+    (servant,) = build_servants([stage_servant(skills=[stage_skill(1, 1)])])
+
+    assert servant.skills[0].costumes == [100120, 100130]
+    # With no lore entry there is no costume id either.
+    assert _costumes(servant) == [
+        (100120, 0, [], [1], [100101]),
+        (100130, 0, [], [1], [100101]),
+    ]
+
+
+def test_costumes_list_their_kit() -> None:
+    # Without a gate the kit does not depend on the ascension: both costumes
+    # stay untied and list every skill and NP.
+    (servant,) = build_servants(
+        [stage_servant(skills=[stage_skill(1, 1), stage_skill(2, 2)])], costume_ids=COSTUME_IDS
+    )
+
+    assert _costumes(servant) == [
+        (100120, 12, [], [1, 2], [100101]),
+        (100130, 13, [], [1, 2], [100101]),
+    ]
+
+
+def test_costume_tie_ignores_unlock_thresholds() -> None:
+    # The gated skill only unlocks at the final ascension, yet ascension 3 is
+    # still the costume's form: costumes sit at the final ascension, so only
+    # the gate decides.
+    base = stage_skill(1, 3, cond_limit_count=3)
+    gated = stage_skill(2, 3, cond_limit_count=4, gates=[3, 13])
+
+    (servant,) = build_servants([stage_servant(skills=[base, gated])], costume_ids=COSTUME_IDS)
+
+    assert _stages(servant.skills) == [(1, [], [100120]), (2, [4], [100130])]
+    assert _costumes(servant) == [
+        (100120, 12, [1, 2], [1], [100101]),
+        (100130, 13, [3, 4], [2], [100101]),
+    ]
+
+
+def test_servant_without_costume_assets_has_no_costumes() -> None:
+    # The list follows the face assets, like Skill.costumes, not the chara
+    # graph this fixture also carries a costume for.
+    (servant,) = build_servants([make_servant()])
+
+    assert servant.costumes == []
+
+
+def test_builds_costume_ids() -> None:
+    lore_servants = [
+        {
+            "id": 800100,
+            "profile": {
+                "costume": {
+                    "800140": {"id": 12, "battleCharaId": 800140},
+                    "800150": {"id": 13, "battleCharaId": 800150},
+                }
+            },
+        },
+        {"id": 100100, "profile": {"costume": {}}},
+        {"id": 100200},
+    ]
+
+    assert build_costume_ids(lore_servants) == {800100: {12: 800140, 13: 800150}}
+
+
+def test_transform_ascension_is_normalized() -> None:
+    # Ptolemaios' back-transform lands on limitCount 1, the 2nd ascension.
+    raw_skill = {
+        **transform_skill(205000),
+        "functions": [
+            {
+                "funcType": "transformServant",
+                "funcTargetType": "self",
+                "svals": [{"Value": 205000, "SetLimitCount": 1}],
+            }
+        ],
+    }
+
+    (servant,) = build_servants([make_servant(skills=[raw_skill])])
+
+    transform = servant.skills[0].functions[0].transform
+    assert transform is not None
+    assert transform.ascension == 2
 
 
 def test_builds_mystic_codes() -> None:
@@ -644,8 +1069,11 @@ def test_builds_mystic_codes() -> None:
     assert mystic_code.id == 200
     assert mystic_code.name == "Chaldea Uniform"
     assert mystic_code.assets == Assets(male="male.png", female="female.png")
-    # Mystic-code skills have no skillSvts, so they are never form-gated.
+    # Mystic-code skills have no skillSvts, so they are never form-gated, and
+    # no ascensions or costumes to be resolved against.
     assert mystic_code.skills[0].locked == []
+    assert mystic_code.skills[0].ascensions == []
+    assert mystic_code.skills[0].costumes == []
 
 
 def test_mystic_code_skill_num_falls_back_to_index() -> None:

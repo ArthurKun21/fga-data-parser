@@ -8,7 +8,8 @@ decisions discovered while building it, plus ideas for future work.
 ## Data flow
 
 ```
-Atlas Academy API (export/{region}/nice_servant|nice_mystic_code|nice_equip.json)
+Atlas Academy API (export/{region}/nice_servant|nice_mystic_code|nice_equip.json;
+                  JP servants come from export/JP/nice_servant_lore.json instead)
   -> download_data (httpx stream -> temp file -> atomic rename, 3 retries)
   -> read_data (jiter)
   -> pipeline.build_* (raw dicts -> Pydantic models)
@@ -22,6 +23,14 @@ keeps the primary unsuffixed file names and the `.pb` outputs; other regions
 write `.{region}`-suffixed JSON only, which feed the translation join in
 fgo-translate (see docs/fgo_translate.md). Both entry points are console
 scripts: `fga-data-parser` and `fgo-translate`.
+
+One export is JP-only: `nice_servant_lore.json` (96.2 MB) is
+`nice_servant.json` plus each servant's `profile`, so JP reads it for its
+servants and never downloads the plain export; the other regions keep
+`nice_servant.{region}.json`. Its `profile.costume` also links every costume
+asset to its costume id for all regions (see docs/ascension_and_costume.md) —
+costume ids are region-independent master data and JP is the superset — so it
+is downloaded once per run and reused everywhere.
 
 ## Atlas data-format knowledge (hard-won, do not re-derive)
 
@@ -49,6 +58,20 @@ by the playable-type check before flag parsing ever sees it.
 sub-dicts keyed by stage: `ascension` (always), `costume` (when costumes
 exist), `transformGroup` (only seen under `faces`, for transform servants like
 Prelati — captured as `transform_group` on the shared `ServantAssetGroup`).
+
+The maps are emitted verbatim, and their keys differ by group:
+
+- `faces` / `charaGraph` `ascension`: keys `1`–`4`, the four ascensions.
+- `commands` / `status` `ascension`: keys `1`–`3` only — they are
+  battle-sprite stages, and ascension 4 reuses stage 3 (Chaldea's
+  `limitCountToStage` is `{0:1, 1:2, 2:2, 3:3, 4:3}`). Consumers looking these
+  two groups up by ascension need that fallback; the parser does not backfill.
+- `costume`: keyed by the costume's `battleCharaId` (e.g. Mash's Ortinacos is
+  `800140`), not by the costume id skills are gated by — see "Stages:
+  ascensions, costumes and transforms" below.
+- `costume` keys: `faces` is the superset of the other groups — Francesca
+  Prelati 505700 and Hyde 600710 have a costume face with no `chara_graph`
+  entry — which is why stage resolution keys on `faces.costume`.
 
 **Special case:** servants with `collection_no == 0` (not yet obtainable —
 e.g. Prelati, Jekyll & Hyde, Flora, Aozaki Aoko at build time) get an empty
@@ -84,13 +107,29 @@ what that choice does (e.g. 2301100: 宝具を全体攻撃宝具に変更する 
 宝具を単体攻撃宝具に変更する). Buttons that resolve to neither a name nor a
 buff detail are dropped.
 
-### transformServant svals
+### Stages: ascensions, costumes and transforms
 
-The transform target's servant id lives in `svals[0]["Value"]` — capitalized,
-never lowercase — and its ascension in `svals[0]["SetLimitCount"]`. Most
-transform skills target the owning servant (Ptolemaios, Melusine); the Prelati
-pair (505600/505700) transform into each other. The skill's `priority` (the
-ascension its slot belongs to) is not part of the model anymore.
+A servant is in exactly one stage at a time — an ascension (asset key 1–4) or
+a costume (keyed by its `battleCharaId`) — and `servant_data` records what
+each stage changes:
+
+- `Skill` / `NoblePhantasm` carry `locked` (the raw `equipWithTargetCostume`
+  gates; `condNum` 0–4 is an ascension, 11+ a costume id) and the resolved
+  `ascensions` / `costumes` the entry is usable in. A gated kit replaces the
+  base kit in its slot from its ascension on, or in its costume.
+- `Servant.costumes` carries, per costume, its asset key, its Atlas costume id
+  (the link lives only in the lore export), the ascensions it shares its kit
+  with, and the skill and NP ids usable in it.
+- A `transformServant` function records its target id and the ascension it
+  lands on (`TransformDetail.ascension`, 0 = kept); a costume is left behind
+  unless the ascension is kept. Self-transforms are ascension swaps, other
+  targets become `alternate_forms_id`.
+
+Only five JP servants carry gates (Mash, Melusine, Ptolemaîos, Elisabeth
+Báthory, U-Olga Marie); the resolution derives from Atlas data alone the
+stage grouping Chaldea maintains by hand as a hide-list. The vocabulary, the
+rules, the worked examples and how Chaldea's Laplace handles stages are all
+in docs/ascension_and_costume.md.
 
 ### Command NP type changes
 
@@ -115,76 +154,19 @@ they are not captured; the choice option names already label each branch.
 Button-level `conds` (e.g. Kukulkan's `{"cond": "STAR_HIGHER", "value": 10}`)
 gate button availability — a separate mechanism that stays uncaptured.
 
-### Form/costume-gated skills and NPs (releaseConditions)
-
-Skill and NP entries can be pinned to specific servant stages via `releaseConditions`
-with `condType: "equipWithTargetCostume"`: the entry only exists while the servant is
-in that stage — `condNum` is the required limitCount (0–4 ascensions, 11+ costumes)
-and `condTargetId` is the servant's own id. Skills gate exclusively through
-`skills[].skillSvts[].releaseConditions` (nice_skill entries carry no top-level
-releaseConditions at all); NPs gate through `noblePhantasms[].releaseConditions` and
-`noblePhantasms[].npSvts[].releaseConditions`. The parser unions the `condNum` values
-of all such conditions into `locked` gate entries — `{"costume": limitCount}` for
-costume stages (11+) and `{"ascension": limitCount}` for ascension stages (0–4),
-sorted by limitCount, `[]` = ungated — so ungated base kits and gated variants that
-share a `num` stay distinguishable by id + gate list.
-
-Semantics: conditions are OR'd across `skillSvts`/`npSvts` entries; within one entry's
-list, same-`condGroup` conditions are AND'd — observed only as costume + `questClear`
-pairs (Mash's Ordeal Call skills), whose quest-clear half is ignored.
-**NP gotcha:** the top-level NP `releaseConditions` drops conditions that `npSvts[]`
-still carries (Mash NP 800105 shows only costume 13 top-level; npSvts has {12, 13}),
-so both sources must be scanned.
-
-Affected servants in JP data (as of 2026-10): Mash 800100 (9 skills, 5 NPs — Ortenaus/
-Paladdin/swimsuit stages 12, 13, 17–20), Melusine 304800 (skill 888575, NP 304802 —
-dragon ascension 3 OR costume 13), Ptolemaîos 205000 (skill 2281675, NP 205002 —
-ascension 3), Elisabeth Báthory 306200 (NPs 306202/306204 — ascension 3), U-Olga Marie
-4000100 (all 3 skills — ascension 3). Deliberately uncaptured: every other
-release-condition mechanism — `questClear`/`svtLimit` inside these lists (like the
-button `conds` above) and the unrelated `releaseConditions` under `extraPassive`,
-`skillAdd`, `classPassive`, `overwrites` and `script.overwriteClassImageId`
-(shopFlagOn, dates, exchange types — no `equipWithTargetCostume` there).
-
 ### Not-yet-live entries (empty `functions`)
 
 Skills and NPs whose `functions` list is empty are placeholders for entries that are
-not live yet — newly released servants ship full kits this way while still locked.
-The parser drops them (`_parse_skills`, `_build_nps`) instead of emitting dead
-entries. Verified in the JP export: servant 600710's NP 600711 and Mash's base NP
-800100 (Lord Chaldeas) are `"functions": []` while their sibling entries carry
-functions; 7 such entries existed as of 2026-10. A missing `functions` key counts as
-empty too, though the export always includes the key. Mystic-code skills have no
-empty entries today, but the filter applies to them through the shared
-`_parse_skills` regardless, and their index-based `num` stays contiguous over the
-kept skills.
-
-### Noble Phantasm transforms
-
-A handful of NPs swap the servant into an alternate form after firing (Aoko
-2501400's 逆行銀河・赤方偏移, Jekyll & Hyde's 密やかなる罪の遊戯 in both its
-base and strengthened copies). The mechanism is the same `transformServant`
-funcType used by skills, but inside the NP's `functions`; the target id lives
-in svals `Value` (NP functions carry five per-level entries plus `svals2`–
-`svals5` per-overcharge lists — the value is constant across all of them).
-Such NPs are marked in `NoblePhantasm.targets`; unlike `SkillTarget` the
-`NoblePhantasmTarget` enum is not UI-facing, so it only carries the transform
-value for now.
-
-### Alternate forms
-
-Servants that transform into a *different* servant id are alternate forms:
-the skill-based Prelati pair (505600↔505700) and Flora pair (1002000↔1002100),
-plus the NP-based Aoko (2501400→2501500) and Jekyll & Hyde (600700→600710)
-pairs. Self-transforms (Ptolemaios, Melusine — svals `Value` equals the
-servant's own id) are ascension swaps, not alternate forms. The references in
-`alternate_forms_id` are written bidirectionally even when the raw data only
-transforms one way: the hidden alternate entries all have `collectionNo: 0`
-but are `type: normal`, so they are parsed, and 2501500/600710 get synthesized
-back-references. Atlas's only dedicated field, `script.transformInfo`
-(`saveTransform`/`saveTransformDefault`), exists solely on the Prelati pair
-and is not used; `svtChange`/`overwrites` are quest-conditional variants, not
-forms.
+not live yet — newly released servants ship full kits this way while still locked,
+and a pending upgrade of a released servant shows up the same way. The parser drops
+them (`_parse_skills`, `_build_nps`) instead of emitting dead entries. Six such
+entries exist in the JP export of 2026-12: Mash's base NP 800100 (Lord Chaldeas),
+Hyde's NPs 600711/600712, the placeholder NP 106099 and skills 2511650 (106300) and
+2660550 (605300), all `"functions": []` while their sibling entries carry
+functions. A missing `functions` key counts as empty too, though the export always
+includes the key. Mystic-code skills have no empty entries today, but the filter
+applies to them through the shared `_parse_skills` regardless, and their
+index-based `num` stays contiguous over the kept skills.
 
 ### Name fixes and dedupe
 
@@ -197,6 +179,49 @@ untouched (NA really does ship "Altria"). Duplicate names get ` (<class>)`
 suffixes with a counter loop so JP output names are guaranteed unique —
 exercised by real data (Flora in two classes); non-JP outputs skip the dedupe
 for the same reason.
+
+### The lore export is the plain export plus `profile`
+
+`nice_servant_lore.json` is not a second dataset next to `nice_servant.json`.
+Atlas writes both files in one pass from the same objects (`dump_svt` in the
+API's `app/tasks.py`): the plain file is the lore model serialized with
+`exclude={"profile"}`. Measured on the JP exports (2026-12):
+
+- the same 491 servants in the same order, and every servant minus `profile`
+  equals its plain counterpart — their compact serializations are
+  byte-identical;
+- `profile` is the only key the lore file adds, on all 491 servants. It holds
+  `comments`, `costume`, `cv`, `illustrator`, `stats` and `voices`: 26.1 MB of
+  the 96.2 MB file, 23.1 MB of it voice lines. The parser reads `costume`
+  (41.6 KB) and nothing else from it.
+
+**So JP reads only the lore export.** It has to be downloaded anyway for the
+costume ids every region is resolved with, and it carries the servants too, so
+the CLI takes JP's servants from it and never downloads `nice_servant.json`
+for JP (`cli._load_lore`): one download and one parse serve both uses, and
+JP's servants and the costume ids cannot disagree. A cold run downloads,
+parses and caches 96.2 MB of JP servant data instead of 166.2 MB (−42 %). The
+other regions keep `nice_servant.{region}.json` — a lore export would only
+add data they do not use.
+
+- JP's servants are built inside the lore loader and handed to
+  `_parse_region` prebuilt, so the raw document is released before any other
+  region is parsed, whatever the `--regions` order.
+- They are built only when JP is among the requested regions, so
+  `--regions NA` still sidesteps a JP-only strict-parse failure.
+- `profile` is dropped from the raw servants once the costume map exists, so
+  the voice lines are not held while JP is built.
+- Outputs are unchanged — byte-identical to a run on the plain export — and
+  an old cached `nice_servant.json` is left on disk, unread.
+- JP data is as fresh as the lore export. Both files are written in the same
+  run, so no lag is expected; if Atlas ever changes that, JP follows the lore
+  file.
+
+**Measured** (warm cache, medians of three interleaved before/after pairs on
+a loaded laptop): CPU time 5.10 → 3.51 s for a JP-only run and 14.24 →
+9.63 s for all five regions, about −31 % each; peak memory stays ~0.4 GB,
+set by parsing the lore export. All 18 output files are byte-identical to a
+run on both exports.
 
 ## Schema decisions
 
@@ -221,13 +246,31 @@ for the same reason.
   (`SKILL_TARGET_UNSPECIFIED`, `CARD_TYPE_UNSPECIFIED`,
   `NOBLE_PHANTASM_TARGET_TRANSFORM`).
 - **`TransformDetail`** records the transform target's servant id (`target`,
-  from raw svals `Value`) and its ascension (`ascension`, from raw svals
-  `SetLimitCount`).
+  from raw svals `Value`) and its ascension (`ascension`: raw svals
+  `SetLimitCount` converted to the 1–4 ascension key the asset maps use, 0 =
+  the ascension is kept). The stage model behind these fields is
+  docs/ascension_and_costume.md.
 - **`locked` on skills and NPs is a repeated `SkillLocked` message, not a flat
   int list or bool**: the game reuses the `equipWithTargetCostume` condType for
   plain ascension-form gates (Ptolemaîos, Elisabeth, U-Olga Marie), so each gate
   records which side it belongs to (`costume` for stages 11+, `ascension` for
-  0–4; the other side is 0/unset — the user-authored proto shape).
+  0–4; the other side is 0/unset — the user-authored proto shape). It is the
+  raw view; its costume side is the Atlas costume id.
+- **`ascensions` / `costumes` on skills and NPs are the resolved view** of
+  `locked`: plain `repeated int32` lists of the stages an entry is usable in,
+  in the key space of `ServantAssetGroup` (ascensions 1–4, costumes by
+  `battleCharaId`) so a consumer looks a stage up without any mapping of its
+  own. They are lists rather than an "unlocks at" number because a base kit
+  can be usable in the *lower* ascensions only (U-Olga Marie), and they are
+  shared by `NoblePhantasm` because the same gates swap NPs (Melusine's dragon
+  NP is Buster where the base one is Arts).
+- **`Servant.costumes` is the costume-side view** of
+  `Skill`/`NoblePhantasm.costumes`: a `Costume` message per `faces.costume` key
+  holding the asset key, the Atlas costume id, the ascensions the costume
+  shares its kit with, and the ids of the skills/NPs usable in it. The id lists
+  are named `skill_ids` / `np_ids` to tell them from the message-typed
+  `Servant.skills` / `nps`; `costume_id` is a plain `int32` whose 0 means "no
+  costume in the lore export", like the unset side of `SkillLocked`.
 - **NPs carry Atlas' resolved `detail`** (level-dependent values already
   filled in; the raw `unmodifiedDetail` keeps the `[{0}]` placeholders and is
   not emitted), mirroring the skill field.
@@ -260,5 +303,22 @@ for the same reason.
 - **`transformGroup`** currently only appears in `faces`; the field is on all
   four asset groups and will capture it elsewhere automatically if Atlas adds
   it.
+- **Craft-essence MLB skill gating**: CE skills carry a `condLimitCount` of 0
+  (always active, 3,345 skills) or 4 (max-limit-break only, 1,529 skills on 908
+  CEs as of 2026-12 — Chaldea's `CraftEssence.getActivatedSkills` selects on
+  it); `CraftEssenceSkill` does not distinguish them today.
+- **Costume names**: `profile.costume` in the lore export also has each
+  costume's `name`/`shortName`; emitting them would feed the translation table
+  with new strings, so they are left out until FGA needs them.
+- **Costume overwrites and the ascension look**: `ascensionAdd` carries
+  per-costume overrides — Mash's Paladin costumes (17/19/20) change rarity,
+  cost, ATK/HP and class passives — keyed by the small costume id
+  (`Costume.costume_id`), while `individuality`, `voicePrefix` and `attribute`
+  use `battleCharaId`. Which ascension *look* a costume reproduces exists only
+  in the raw `mstSvtCostume.script.supportBaseLimitCount`, which the Atlas API
+  does not serve.
+- **Servant profile data**: beyond the costume names, the JP lore export
+  carries each servant's `cv`, `illustrator`, `stats`, `comments` and voice
+  lines under `profile`; none of it is emitted.
 - **Command codes / other entity types** ( Atlas also exports
   `nice_command_code.json`) would follow the same pattern if needed.

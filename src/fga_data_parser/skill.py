@@ -8,6 +8,10 @@ from .models import Model
 
 logger = logging.getLogger(__name__)
 
+# The game counts five limitCounts for four ascensions: the 2nd ascension spans
+# two of them. Ascensions are the keys of the servant ascension assets (1-4).
+LIMIT_COUNT_ASCENSION = {0: 1, 1: 2, 2: 2, 3: 3, 4: 4}
+
 
 class Choice2Detail(Model):
     detail: str
@@ -37,8 +41,9 @@ class NoblePhantasm3Update(Model):
 
 class TransformDetail(Model):
     # target: id of the servant being transformed into (raw svals "Value").
-    # ascension: ascension of the transform target (raw svals "SetLimitCount");
-    # only meaningful when target is the servant's own id.
+    # ascension: ascension of the transform target as the 1-4 ascension key of
+    # the servant ascension assets; 0 when the transform keeps the current
+    # ascension. Only meaningful when target is the servant's own id.
     target: int
     ascension: int
 
@@ -72,9 +77,16 @@ class Skill(Model):
     icon: str
     cooldown: int
     functions: list[ScriptFunction] = Field(default_factory=list)
-    # Stage gates (see SkillLocked); empty = available in every form
-    # (see pipeline._equip_costume_locks).
+    # Stage gates (see SkillLocked and pipeline._equip_costume_locks). Raw: an
+    # ungated entry can still lose stages to a gated slot sibling
+    # (pipeline._resolve_stages), which is what the lists below record.
     locked: list[SkillLocked] = Field(default_factory=list)
+    # Stages the skill is usable in, resolved per slot by
+    # pipeline._resolve_stages: ascensions are the keys of the servant's
+    # ascension assets (1-4), costumes the keys of its costume assets (the
+    # costume's battleCharaId). Both stay empty for mystic-code skills.
+    ascensions: list[int] = Field(default_factory=list)
+    costumes: list[int] = Field(default_factory=list)
 
     @classmethod
     def create(
@@ -88,6 +100,8 @@ class Skill(Model):
         scripts: dict[str, Any],
         functions: list[dict[str, Any]],
         locked: list[SkillLocked],
+        ascensions: list[int] | None = None,
+        costumes: list[int] | None = None,
     ) -> Self:
         """
         Create a new Skill instance from raw Atlas data.
@@ -110,8 +124,15 @@ class Skill(Model):
             functions (list[dict[str, Any]]):
                 The skill's raw "functions" list.
             locked (list[SkillLocked]):
-                The stages this skill is gated to; empty when it is available
-                in every form.
+                The raw stage gates of the skill; empty when it has none,
+                which does not by itself mean it is usable in every stage
+                (see ascensions).
+            ascensions (list[int]):
+                The ascensions (1-4) the skill is usable in; empty until
+                pipeline._resolve_stages fills them in.
+            costumes (list[int]):
+                The costumes (battleCharaId) the skill is usable in; empty
+                until pipeline._resolve_stages fills them in.
 
         Returns:
             Skill: A new instance of the Skill class.
@@ -122,7 +143,7 @@ class Skill(Model):
         choice = cls._check_for_choice_from_scripts(scripts, functions)
         if choice is not None:
             script_functions.append(choice)
-        script_functions.extend(cls._check_functions(functions))
+        script_functions.extend(cls._check_functions(functions, skill_id=id))
 
         # If no target is found, default to [SkillTarget.TARGET_ALL]
         if len(script_functions) == 0:
@@ -140,6 +161,8 @@ class Skill(Model):
             cooldown=max(cooldown, default=0),
             functions=script_functions,
             locked=locked,
+            ascensions=[] if ascensions is None else ascensions,
+            costumes=[] if costumes is None else costumes,
         )
 
     @staticmethod
@@ -239,7 +262,7 @@ class Skill(Model):
         return ""
 
     @staticmethod
-    def _check_functions(functions: list[dict[str, Any]]) -> list[ScriptFunction]:
+    def _check_functions(functions: list[dict[str, Any]], *, skill_id: int) -> list[ScriptFunction]:
         """
         Derive the function-driven ScriptFunction entries from raw Atlas functions.
 
@@ -250,6 +273,7 @@ class Skill(Model):
 
         Args:
             functions (list[dict[str, Any]]): The skill's raw "functions" list.
+            skill_id (int): The skill's Atlas id, for error messages.
 
         Returns:
             list[ScriptFunction]: The derived entries, possibly empty.
@@ -291,7 +315,7 @@ class Skill(Model):
 
             match function.get("funcType", ""):
                 case "transformServant":
-                    script_functions.append(Skill._transform_function(function))
+                    script_functions.append(Skill._transform_function(function, skill_id=skill_id))
                 case _:
                     pass
 
@@ -347,16 +371,18 @@ class Skill(Model):
         return svals[0].get("ActSelectIndex")
 
     @staticmethod
-    def _transform_function(function: dict[str, Any]) -> ScriptFunction:
+    def _transform_function(function: dict[str, Any], *, skill_id: int) -> ScriptFunction:
         """
         Build the Transform entry from a transformServant function.
 
         The payload needs the transform target's servant id (svals "Value") and
-        its ascension (svals "SetLimitCount"); without svals there is nothing
-        to record, so only the target survives.
+        its ascension (svals "SetLimitCount" mapped onto the ascension key, 0
+        when the ascension is kept); without svals there is nothing to record,
+        so only the target survives.
 
         Args:
             function (dict[str, Any]): The raw transformServant function.
+            skill_id (int): The skill's Atlas id, for error messages.
 
         Returns:
             ScriptFunction: The transform entry.
@@ -371,9 +397,36 @@ class Skill(Model):
             act_select_index=Skill._act_select_index(function),
             transform=TransformDetail(
                 target=transform_info.get("Value", 0),
-                ascension=transform_info.get("SetLimitCount", 0),
+                ascension=Skill._transform_ascension(transform_info, skill_id),
             ),
         )
+
+    @staticmethod
+    def _transform_ascension(transform_info: dict[str, Any], skill_id: int) -> int:
+        """
+        Read the ascension a transform lands on as the ascension key (1-4).
+
+        svals "SetLimitCount" is the game's internal limitCount (0-4). A
+        transform without one, or with "UseUserSpecifiedLimitCount" 1, keeps
+        the servant's current ascension, which reads as 0. An unmapped
+        limitCount raises.
+
+        Args:
+            transform_info (dict[str, Any]): The raw transform svals entry.
+            skill_id (int): The skill's Atlas id, for the error message.
+
+        Returns:
+            int: The ascension key, or 0 when the ascension is kept.
+        """
+        if transform_info.get("UseUserSpecifiedLimitCount") == 1:
+            return 0
+        limit_count = transform_info.get("SetLimitCount")
+        if limit_count is None:
+            return 0
+        if limit_count not in LIMIT_COUNT_ASCENSION:
+            msg = f"Skill {skill_id}: unknown transform SetLimitCount {limit_count!r}"
+            raise ValueError(msg)
+        return LIMIT_COUNT_ASCENSION[limit_count]
 
     @staticmethod
     def _dedupe_functions(functions: list[ScriptFunction]) -> list[ScriptFunction]:

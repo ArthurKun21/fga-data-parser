@@ -1,5 +1,7 @@
 from typing import Any
 
+import pytest
+
 from fga_data_parser.enums import SkillTarget
 from fga_data_parser.skill import (
     Choice2Detail,
@@ -19,6 +21,8 @@ def create_skill(
     scripts: dict[str, Any] | None = None,
     functions: list[dict[str, Any]] | None = None,
     locked: list[SkillLocked] | None = None,
+    ascensions: list[int] | None = None,
+    costumes: list[int] | None = None,
 ) -> Skill:
     return Skill.create(
         id=1,
@@ -30,6 +34,8 @@ def create_skill(
         scripts={} if scripts is None else scripts,
         functions=[] if functions is None else functions,
         locked=[] if locked is None else locked,
+        ascensions=[] if ascensions is None else ascensions,
+        costumes=[] if costumes is None else costumes,
     )
 
 
@@ -84,6 +90,20 @@ def test_locked_gates_are_carried_through() -> None:
     skill = create_skill(locked=[SkillLocked(costume=12), SkillLocked(ascension=3)])
 
     assert skill.locked == [SkillLocked(costume=12), SkillLocked(ascension=3)]
+
+
+def test_stage_lists_default_to_empty() -> None:
+    skill = create_skill()
+
+    assert skill.ascensions == []
+    assert skill.costumes == []
+
+
+def test_stage_lists_are_carried_through() -> None:
+    skill = create_skill(ascensions=[2, 3, 4], costumes=[100130])
+
+    assert skill.ascensions == [2, 3, 4]
+    assert skill.costumes == [100130]
 
 
 def test_empty_cooldown_defaults_to_zero() -> None:
@@ -202,6 +222,43 @@ def test_transform() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("svals", "ascension"),
+    [
+        ({"Value": 205000, "SetLimitCount": 3}, 3),
+        # Ptolemaios' back-transform lands on limitCount 1, the 2nd ascension.
+        ({"Value": 205000, "SetLimitCount": 1}, 2),
+        ({"Value": 205000, "SetLimitCount": 0}, 1),
+        # The Prelati pair keeps the player's chosen ascension.
+        ({"Value": 505700, "SetLimitCount": 0, "UseUserSpecifiedLimitCount": 1}, 0),
+        ({"Value": 1002100}, 0),
+    ],
+)
+def test_transform_ascension_is_the_ascension_key(svals: dict[str, Any], ascension: int) -> None:
+    skill = create_skill(
+        functions=[{"funcType": "transformServant", "funcTargetType": "self", "svals": [svals]}]
+    )
+
+    transform = skill.functions[0].transform
+    assert transform is not None
+    assert (transform.target, transform.ascension) == (svals["Value"], ascension)
+
+
+def test_transform_with_unknown_set_limit_count_raises() -> None:
+    # A value outside the game's five limitCounts (here a costume's
+    # battleCharaId) has no ascension to map to, so it must not pass silently.
+    with pytest.raises(ValueError, match="Skill 1: unknown transform SetLimitCount 304830"):
+        create_skill(
+            functions=[
+                {
+                    "funcType": "transformServant",
+                    "funcTargetType": "self",
+                    "svals": [{"Value": 100100, "SetLimitCount": 304830}],
+                }
+            ]
+        )
+
+
 def test_transform_without_svals_has_no_payload() -> None:
     skill = create_skill(
         functions=[{"funcType": "transformServant", "funcTargetType": "self", "svals": []}]
@@ -211,12 +268,20 @@ def test_transform_without_svals_has_no_payload() -> None:
 
 
 def test_transform_with_act_select_index() -> None:
+    # Prelati-shaped: the transform keeps the player's chosen ascension.
     skill = create_skill(
         functions=[
             {
                 "funcType": "transformServant",
                 "funcTargetType": "self",
-                "svals": [{"Value": 505700, "SetLimitCount": 0, "ActSelectIndex": 1}],
+                "svals": [
+                    {
+                        "Value": 505700,
+                        "SetLimitCount": 0,
+                        "ActSelectIndex": 1,
+                        "UseUserSpecifiedLimitCount": 1,
+                    }
+                ],
             }
         ]
     )

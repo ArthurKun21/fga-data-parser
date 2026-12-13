@@ -27,9 +27,18 @@ message NoblePhantasm {
   // Atlas "detail": the description with level-dependent values already
   // resolved (the "unmodifiedDetail" field keeps [{0}] placeholders).
   string   detail    = 7;
+  // Ascensions (1-4) and costumes this noble Phantasm is usable in, with the
+  // same meaning and resolution as on Skill (see Skill.ascensions).
+  repeated int32    ascensions = 8;
+  repeated int32    costumes   = 9;
 }
 
-// Image URLs for one aspect of a servant, keyed by ascension, costume id, etc.
+// Image URLs for one aspect of a servant, keyed by stage.
+// ascension: keys "1"-"4" for faces and chara_graph; commands and status only
+// have the three battle-sprite stages "1"-"3", where ascension 4 uses stage 3.
+// costume: keyed by the costume's battleCharaId (the keys Skill.costumes
+// refers to), not by the Atlas costume id. The maps are emitted as Atlas
+// provides them.
 message ServantAssetGroup {
   map<string, string> ascension       = 1;
   map<string, string> costume         = 2;
@@ -57,6 +66,27 @@ message AppendPassive {
   AppendPassiveSkill skill = 2;
 }
 
+// One costume of a servant. The game (and Chaldea's Laplace) treats it as a stage of its
+// own next to the ascensions, never as an ascension, so this is the costume-side view of
+// what Skill.ascensions / costumes state per entry.
+message Costume {
+  // Key of the costume maps in ServantAssetGroup and of Skill.costumes.
+  int32 battle_chara_id = 1;
+  // Atlas costume id (11+): the costume side of SkillLocked. 0 for costume assets the lore
+  // export lists no costume for (Hyde shares Jekyll's costume).
+  int32 costume_id = 2;
+  // Ascensions in which the same gated skills and NPs are usable as in this costume, i.e.
+  // the ascension forms it shares its kit with. Empty when the servant's kit does not
+  // change with the ascension (most costumes) or when no ascension has the costume's kit
+  // (Mash's costumes swap kits between themselves). A transform onto an ascension outside
+  // this list leaves the costume behind.
+  repeated int32 ascensions = 3;
+  // Ids of the servant's skills and noble Phantasms usable in this costume - those whose
+  // costumes list this battle_chara_id - in the servant's own order.
+  repeated int32 skill_ids = 4;
+  repeated int32 np_ids    = 5;
+}
+
 message Servant {
   // Availability/combination flags (Atlas "flag" field).
   enum ServantFlag {
@@ -81,6 +111,8 @@ message Servant {
   repeated NoblePhantasm nps                = 9;
   repeated Skill         skills             = 10;
   repeated AppendPassive append_passives    = 11;
+  // One per key of assets.faces.costume, in ascending order.
+  repeated Costume      costumes           = 12;
 }
 
 // Root message of servant_data.pb.

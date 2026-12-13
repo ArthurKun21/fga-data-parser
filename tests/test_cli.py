@@ -2,36 +2,76 @@ import json
 from pathlib import Path
 from typing import Any
 
-from test_pipeline import make_equip, make_mystic_code, make_servant
+import pytest
+from test_pipeline import make_equip, make_mystic_code, make_servant, stage_skill
 
 from fga_data_parser import cli
 
+COSTUME = {"100120": {"id": 12, "battleCharaId": 100120}}
 
-def _raw_data() -> dict[str, list[dict[str, Any]]]:
+
+def _plain_servant() -> dict[str, Any]:
+    """A servant as nice_servant.json carries it."""
+    return make_servant(
+        extraAssets={
+            "faces": {
+                "ascension": {"1": "face_1.png"},
+                "costume": {"100120": "face_costume.png"},
+            }
+        },
+        skills=[stage_skill(1, 1)],
+    )
+
+
+def _lore_servant() -> dict[str, Any]:
+    """The same servant as nice_servant_lore.json carries it: plus a profile and,
+    to tell the two sources apart in the output, a skill the plain export lacks."""
     return {
-        "nice_servant": [make_servant()],
-        "nice_mystic_code": [make_mystic_code()],
-        "nice_equip": [make_equip()],
+        **_plain_servant(),
+        "skills": [stage_skill(1, 1), stage_skill(2, 1)],
+        "profile": {"costume": COSTUME},
     }
 
 
-def _stub_download(monkeypatch, raw_by_region: dict[str, dict[str, list[dict[str, Any]]]]) -> None:
-    """Serve per-region fixture payloads instead of downloading the exports."""
+def _other_exports() -> dict[str, list[dict[str, Any]]]:
+    return {"nice_mystic_code": [make_mystic_code()], "nice_equip": [make_equip()]}
+
+
+def _jp_raw_data() -> dict[str, list[dict[str, Any]]]:
+    # No "nice_servant": JP must get its servants from the lore export.
+    return {"nice_servant_lore": [_lore_servant()], **_other_exports()}
+
+
+def _na_raw_data() -> dict[str, list[dict[str, Any]]]:
+    return {"nice_servant": [_plain_servant()], **_other_exports()}
+
+
+def _stub_download(
+    monkeypatch, raw_by_region: dict[str, dict[str, list[dict[str, Any]]]]
+) -> list[str]:
+    """Serve per-region fixture payloads instead of downloading the exports.
+
+    Returns the requested "<region>/<stem>" names, in order.
+    """
+    requested: list[str] = []
 
     def download(file_path: Path, url: str, *, force: bool = False) -> None:
         region = url.split("/")[-2].lower()
         stem = file_path.name.removesuffix(".json")
         if stem.endswith(f".{region}"):
             stem = stem.removesuffix(f".{region}")
+        requested.append(f"{region}/{stem}")
         file_path.write_bytes(json.dumps(raw_by_region[region][stem], ensure_ascii=False).encode())
 
     monkeypatch.setattr(cli, "download_data", download)
+    return requested
 
 
-def test_cli_writes_jp_proto_and_region_suffixed_json(tmp_path, monkeypatch) -> None:
-    _stub_download(monkeypatch, {"jp": _raw_data(), "na": _raw_data()})
+@pytest.mark.parametrize("regions", [("JP", "NA"), ("NA", "JP")])
+def test_cli_writes_jp_proto_and_region_suffixed_json(tmp_path, monkeypatch, regions) -> None:
+    requested = _stub_download(monkeypatch, {"jp": _jp_raw_data(), "na": _na_raw_data()})
 
-    exit_code = cli.main(["--output-dir", str(tmp_path), "--regions", "JP", "NA"])
+    exit_code = cli.main(["--output-dir", str(tmp_path), "--regions", *regions])
 
     assert exit_code == 0
     # JP keeps the primary names and gets protobuf outputs; other regions
@@ -40,9 +80,46 @@ def test_cli_writes_jp_proto_and_region_suffixed_json(tmp_path, monkeypatch) -> 
     assert (tmp_path / "servant_data.pb").exists()
     assert (tmp_path / "craft_essence_data.na.json").exists()
     assert not (tmp_path / "craft_essence_data.na.pb").exists()
-    assert (tmp_path / "nice_servant.na.json").exists()
     # The FGA-facing name fixes only apply to the JP output.
     jp = json.loads((tmp_path / "servant_data.json").read_text())
     na = json.loads((tmp_path / "servant_data.na.json").read_text())
     assert jp[0]["name"] == "Artoria Pendragon"
     assert na[0]["name"] == "Altria Pendragon"
+    # JP's servants come from the lore export alone, so the plain export is
+    # never fetched for JP; other regions keep it.
+    assert "jp/nice_servant" not in requested
+    assert not (tmp_path / "nice_servant.json").exists()
+    assert requested.count("na/nice_servant") == 1
+    assert (tmp_path / "nice_servant.na.json").exists()
+    assert [skill["id"] for skill in jp[0]["skills"]] == [1, 2]
+    assert [skill["id"] for skill in na[0]["skills"]] == [1]
+    # The lore export is fetched once and serves every region's costume ids.
+    assert requested.count("jp/nice_servant_lore") == 1
+    assert requested.count("na/nice_servant_lore") == 0
+    assert (tmp_path / "nice_servant_lore.json").exists()
+    assert jp[0]["skills"][0]["costumes"] == [100120]
+    assert na[0]["skills"][0]["costumes"] == [100120]
+    # Each region's costumes carry the kit resolved for that region.
+    costume = {"battle_chara_id": 100120, "costume_id": 12, "ascensions": [], "np_ids": [100101]}
+    assert jp[0]["costumes"] == [{**costume, "skill_ids": [1, 2]}]
+    assert na[0]["costumes"] == [{**costume, "skill_ids": [1]}]
+
+
+def test_regions_without_jp_still_load_the_lore_for_costume_ids(tmp_path, monkeypatch) -> None:
+    requested = _stub_download(monkeypatch, {"jp": _jp_raw_data(), "na": _na_raw_data()})
+    built_for: list[str] = []
+    build_servants = cli.build_servants
+
+    def recording_build_servants(raw_servants, **kwargs):
+        built_for.append(kwargs["region"])
+        return build_servants(raw_servants, **kwargs)
+
+    monkeypatch.setattr(cli, "build_servants", recording_build_servants)
+
+    exit_code = cli.main(["--output-dir", str(tmp_path), "--regions", "NA"])
+
+    assert exit_code == 0
+    assert requested.count("jp/nice_servant_lore") == 1
+    # JP's servants are only built when JP is requested.
+    assert built_for == ["NA"]
+    assert not (tmp_path / "servant_data.json").exists()
