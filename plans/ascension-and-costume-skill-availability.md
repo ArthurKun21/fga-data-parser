@@ -251,3 +251,48 @@ all five regions.
   `condLimitCount` unlocks and every costume asset.
 - Size: `servant_data.pb` +1.0 % (1,732,653 → 1,749,851 bytes), `servant_data.json` +7.9 %
   (3,465,899 → 3,738,893 bytes); `mystic_code_data.pb` unchanged.
+
+## Follow-up: JP servants come from the lore export
+
+Step 8 above had JP download both exports — `nice_servant.json` for its servants and
+`nice_servant_lore.json` for the costume ids: 166.2 MB fetched, parsed and cached to serve
+70 MB of servant data. The lore export turned out to be the plain export plus one key, so JP
+now reads the lore export only. `_load_costume_ids` is superseded by `_load_lore`. The
+knowledge lives in `docs/fga_data_parser.md` ("The lore export is the plain export plus
+`profile`").
+
+**Facts** (verified on the JP exports): the same 491 servants in the same order; every
+servant minus `profile` equals its plain counterpart, with byte-identical compact
+serializations; `profile` is the only added key (on all 491) and holds `comments`,
+`costume`, `cv`, `illustrator`, `stats`, `voices` — 26.1 MB of the 96.2 MB file, 23.1 MB of
+it voice lines. Upstream writes both files in one pass from the same objects (`dump_svt` in
+the API's `app/tasks.py`; the plain file is the lore model with `exclude={"profile"}`).
+
+**Design** (`cli.py` only — no schema, proto, model or pipeline change):
+
+- `_load_lore` downloads and reads `nice_servant_lore.json` once and builds the costume id
+  map and, when JP is requested, the JP servants. `_parse_region` takes them prebuilt and
+  skips the `nice_servant` download for JP; the other regions are untouched.
+- JP's servants are built inside the loader, so the raw document is freed before any other
+  region is parsed, whatever the `--regions` order — and only when JP is requested, so
+  `--regions NA` still sidesteps a JP-only strict-parse failure. `profile` is dropped once
+  the costume map exists.
+- Outputs stay byte-identical. `release.yml` needs no change (its cache glob still
+  matches); an old cached `nice_servant.json` is left on disk, unread.
+
+**Steps:** baseline hashes and timing → docs and README → `cli.py` → `test_cli.py` (JP
+fixture without `nice_servant`, both region orders, JP not requested) → ruff → verify.
+
+**Verification.**
+
+- `uv run pytest`: 187 passed (185 before, +2). `ruff check` / `ruff format --check` clean.
+- Data per cold run: JP servants 166.2 → 96.2 MB (−70.0 MB, −42 %).
+- All 18 outputs (JP plus the four other regions) are byte-identical to the pre-change run —
+  after warm-cache runs, an interleaved before/after comparison and a cold network run.
+- Verbose log and a cold JP run: three requests — `nice_servant_lore.json`,
+  `nice_mystic_code.json`, `nice_equip.json` — and no `nice_servant.json`. A JP run in a
+  directory without it succeeds and creates none.
+- Interleaved before/after, warm cache, medians of three pairs: CPU 5.10 → 3.51 s (JP only)
+  and 14.24 → 9.63 s (all regions); peak RSS ~0.4 GB either way.
+- `fgo-translate` on the old and the new outputs: identical `fgo_translate.json` / `.pb`;
+  the tracked `overwrite_translations.json` untouched.
