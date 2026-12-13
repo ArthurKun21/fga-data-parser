@@ -1,0 +1,253 @@
+# Ascension- and costume-aware skill/NP availability (`Skill.ascensions` / `Skill.costumes`)
+
+- **Branch:** `feat/data/update-handle-ascension-and-costume-ascension`
+- **Status:** approved plan, ready for implementation
+- **Scope:** `protos/fga_data_parser/common.proto`, `servant.proto`, `src/fga_data_parser/{skill,servant,pipeline,pb,utils,cli}.py`, `tests/`, `docs/fga_data_parser.md`, `README.md`
+
+## Context
+
+FGA resolves a servant's skills by ascension/costume, but `servant_data` only records which
+*gates* a skill has (`Skill.locked`). Three things are missing: the ascension a skill unlocks
+at, the fact that a gated skill *replaces* its ungated slot sibling (U-Olga Marie's kit swaps
+at the 3rd ascension and the 4th follows), and a costume key that joins `assets.*.costume`.
+Transform targets also carry the game's internal `limitCount` rather than the ascension the
+asset maps use.
+
+## How Chaldea does it (`/tmp/chaldea`, read-only)
+
+- One flat skill list. Unlock ascension = `condLimitCount` per skill; ascension/costume gates
+  = `equipWithTargetCostume` release conditions (`skill_tab.dart:21`, `skill.dart:1196`).
+- The per-form swaps (U-Olga, Melusine, Ptolemaios, Mash) are **not derived** — they come
+  from a hand-maintained hide-list (`ConstData.svtLimitHides`, `const_data.dart:181`, used in
+  `battle_utils.dart:547`) shipped in Chaldea's own dataset.
+- `Servant.limitCountToDispLimitCount` = `{0:1, 1:2, 2:2, 3:3, 4:4}` and
+  `BattleUtils.limitCountToStage` = `{0:1, 1:2, 2:2, 3:3, 4:3}` are the internal →
+  ascension / sprite-stage mappings.
+- Costume ids ↔ `battleCharaId` come from Atlas lore data (`profile.costume`).
+
+**Consequence:** Chaldea's hide-list is fully reproducible from Atlas data with one rule
+(Design §3). Checked against its list for all four non-trivial servants — identical.
+
+## Raw-data facts (verified in cached `nice_servant.json`, JP, 491 servants)
+
+- **Ascension numbering.** Internal `limitCount` 0–4 vs the four asset keys: ascension
+  1 → `0`, 2 → `1,2`, 3 → `3`, 4 → `4`. Evidence: Melusine's skill text
+  「第1・第2段階の姿の時…第3段階の姿に変貌」 with `SetLimitCount: 3`; U-Olga's
+  `ascensionAdd` name/attribute overrides keyed `3` and `4`; `ascensionAdd.lvMax`
+  `{0:50, 1:60, 2:70, 3:80, 4:90}`. "4th follows 3rd" falls out of this.
+- **Unlock threshold = skill-level `condLimitCount`** (always equal to the own-id
+  `skillSvts` row, 0 mismatches). 1,769 of 1,812 skills are 0/1/3 for nums 1/2/3, **but 29
+  servants use `4` on skill 3 (unlocks at final ascension)** and Mash uses `0` on skill 2 and
+  `2` on skill 3. So the plan reads the data instead of hardcoding "skill N at ascension N".
+- **Gates.** `equipWithTargetCostume condNum`: below 11 = ascension gate (only value seen:
+  `3`), 11+ = costume id. Only **5 servants** have any: 800100 (12,13,17,18,19,20), 304800
+  (3,13), 205000 (3), 4000100 (3, skills only), 306200 (3, NPs only).
+- **NPs** carry no `condLimitCount` (gates only). NP `num` is 1 except 9 special entries
+  (Mash `8`; NP-type-change `97`/`98`), which resolve as ordinary ungated slots.
+- **Assets.** `faces.ascension` == `charaGraph.ascension` keys = `1,2,3,4` on all 479
+  playable servants. `commands.ascension` and `status.ascension` are `1,2,3`
+  (battle-sprite stages; ascension 4 reuses stage 3) — **asset maps stay verbatim (user
+  decision)**; the mapping is documented. `faces.costume` keys == `charaGraph.costume` keys;
+  121 servants have costumes.
+- **Costume id ↔ battleCharaId is not in `nice_servant.json`**: no `costume`/`profile` key,
+  `voicePrefix.costume` is a voice index, and there is no formula (Mash 18 → 800151).
+  Source: `export/JP/nice_servant_lore.json` →
+  `profile.costume[battleCharaId] = {id, battleCharaId, …}` (Atlas API
+  `schemas/nice.py`, `NiceLore.costume`). `nice_equip_lore.json` is not needed — craft
+  essences have no stage-gated skills.
+- **Transforms** (10 functions on 8 servants; `svals[0]` constant across levels):
+  `SetLimitCount` 3 (205000 forward, 304800), 1 (205000 back), 0 with
+  `UseUserSpecifiedLimitCount: 1` (Prelati pair), absent (1002000/1002100 and the NP
+  transforms).
+
+## Design
+
+1. **Canonical stage keys = asset keys.** Ascensions are the keys of
+   `assets.faces.ascension` (fallback `1..4`); costumes are the keys of
+   `assets.faces.costume` (battleCharaId). No asset map is modified.
+2. **`Skill.ascensions` / `Skill.costumes`**, and the same two fields on `NoblePhantasm`:
+   sorted lists of the stages in which the entry is usable.
+3. **Resolution rule**, per slot (`num`), applied identically to skills and NPs:
+   - an ascension gate `k` applies to every ascension whose max limitCount is ≥ `k`
+     (`{1:0, 2:2, 3:3, 4:4}`), so gate 3 covers 3 **and** 4;
+   - a costume gate applies to that costume id;
+   - a gated entry is usable exactly where one of its gates applies;
+   - an ungated entry is usable wherever it is unlocked (`condLimitCount`) **and no slot
+     sibling is gated there**;
+   - costumes count as max ascension (a costume replaces the final-ascension sprite), so
+     thresholds are not applied to them.
+4. **`locked` stays** as the raw-gate view (its costume side is still the costume id); the
+   new lists are the resolved view. No change to how locks are collected.
+5. **`TransformDetail.ascension`** becomes the same 1–4 ascension key
+   (`{0:1, 1:2, 2:2, 3:3, 4:4}`); `0` = the transform leaves the ascension
+   (`UseUserSpecifiedLimitCount == 1` or no `SetLimitCount`). Only Ptolemaios'
+   back-transform changes (1 → 2). A self-transform is followed by resolving the skills of
+   `transform.ascension`; other-id targets remain alternate forms.
+6. **Costume map from the JP lore export**, downloaded once per run (cached as
+   `nice_servant_lore.json`; root `*.json` is gitignored and the release workflow's
+   `nice_servant*.json` cache glob already matches it) and reused for every region — costume
+   ids are region-independent master data and JP is the superset. It is decoded item by item
+   (size could not be measured in plan mode, only that it exceeds 10 MB), keeping memory
+   flat. A costume gate with no lore entry raises `ValueError`, matching the strict-enum
+   philosophy.
+7. Mystic-code skills get empty lists.
+
+**Expected outputs (JP spot-checks)** — `ascensions` / `costumes`:
+
+| Servant | Entry | ascensions | costumes |
+|---|---|---|---|
+| 100100 | skills num 1 / 2 / 3 | `[1,2,3,4]` / `[2,3,4]` / `[3,4]` | `[100130]` each |
+| 102200 | 212450 (num 3, cond 4) | `[4]` | — |
+| 4000100 | 2516650 / 2517450 / 2518650 (base) | `[1,2]` / `[2]` / `[]` | `[4000130]` |
+| 4000100 | 2512650 / 2513450 / 2514650 (gated 3) | `[3,4]` | `[]` |
+| 304800 | 888550 (base S3) / 888575 | `[]` / `[3,4]` | `[304830,304840]` / `[304850]` |
+| 304800 | NP 304801 / 304802 | `[1,2]` / `[3,4]` | `[304830,304840]` / `[304850]` |
+| 205000 | 2281650 / 2281675; NP 205001 / 205002 | `[]` / `[3,4]`; `[1,2]` / `[3,4]` | — |
+| 306200 | NP 306201 / 306202, 306204 | `[1,2]` / `[3,4]` | — |
+| 800100 | 1000, 2000 (base; 133000 → `[2,3,4]`) | `[1,2,3,4]` | `[800130,800160,800170]` |
+| 800100 | 236000 | `[3,4]` | `[800130,800160,800170]` |
+| 800100 | 459550, 457000, 460250, 744450, 2162350, 970660, 2476450, 2550, 133550 | `[]` | their gate costumes, e.g. `[800140,800150]`, `[800140,800150,800151]`, `[800190,800200,800210]` |
+| 800100 | NPs 800101, 800104 / 800105+800106 / 800107 / 800196 / 800197 | `[1,2,3,4]` / `[]` / `[]` / `[]` / `[]` | base 3 / `[800140,800150]` / `[800190,800210]` / `[800151]` / `[800200]` |
+| 800100 | NP 800108 (num 8) | `[1,2,3,4]` | all 9 costumes |
+| mystic codes | every skill | `[]` | `[]` |
+
+Transforms after normalization: 2281650 → 3, 2281675 → **2**, 888550 → 3, all others → 0.
+
+## Implementation
+
+1. **Plan file** → `plans/ascension-and-costume-skill-availability.md` (this document).
+2. **Verify the lore export first.** It could not be fetched in plan mode. `curl -sI` for the
+   size, then inspect the cached file with jq: confirm `profile.costume` shape and that its
+   map keys are the battleCharaIds. Record the size here and in the docs.
+3. **Protos.**
+   - `common.proto` `Skill`: `repeated int32 ascensions = 9;` and
+     `repeated int32 costumes = 10;` with comments tying them to
+     `ServantAssetGroup.ascension` / `.costume` keys and to the resolution rule; note on
+     `locked` that its costume side is the Atlas costume id.
+   - `common.proto` `TransformDetail.ascension`: comment → ascension 1–4, 0 = unchanged.
+   - `servant.proto` `NoblePhantasm`: `repeated int32 ascensions = 8;`,
+     `repeated int32 costumes = 9;`.
+   - Regenerate: `uv run python scripts/generate_proto.py`.
+4. **`skill.py`.** `Skill.ascensions` / `Skill.costumes` (`list[int]`, default empty).
+   `Skill.create` gains the two keyword params (documented in Args). Add
+   `LIMIT_COUNT_ASCENSION = {0: 1, 1: 2, 2: 2, 3: 3, 4: 4}`; `_transform_function` sets
+   `ascension` to 0 when `UseUserSpecifiedLimitCount == 1` or `SetLimitCount` is absent, else
+   the mapped ascension.
+5. **`servant.py`.** `NoblePhantasm.ascensions` / `.costumes`.
+6. **`pipeline.py`** (pure transforms, existing style).
+   - `ASCENSION_MAX_LIMIT_COUNT = {1: 0, 2: 2, 3: 3, 4: 4}` next to
+     `EQUIP_WITH_TARGET_COSTUME`.
+   - `build_costume_ids(lore_servants) -> dict[int, dict[int, int]]` — servant id → costume
+     id → battleCharaId.
+   - `_servant_stages(raw_servant, costume_ids)` — ascension keys from
+     `extraAssets.faces.ascension` (fallback `[1,2,3,4]`) and the servant's costume map
+     restricted to its `faces.costume` keys; raises when a costume gate has no lore entry.
+   - `_resolve_stages(entries, *, ascensions, costumes, unlocks)` — the rule in Design §3,
+     shared by skills and NPs; gate sets are read from each entry's existing `locked`.
+   - `_parse_skills(..., ascensions=(), costumes=None)` passes skill-level `condLimitCount`
+     as the unlock threshold; `_build_nps(raw_nps, *, ascensions=(), costumes=None)` uses
+     threshold 0.
+   - `build_servants(raw_servants, *, region="JP", costume_ids=None)`.
+7. **`utils.py`.** `iter_json_array(file_path)` — yields the items of a JSON array one at a
+   time via `json.JSONDecoder.raw_decode` (stdlib; the one place `json` is used instead of
+   jiter, commented why). Non-array or malformed input raises `ValueError`.
+8. **`cli.py`.** `SERVANT_LORE_URL`; `_load_costume_ids(output_dir, *, force)` downloads
+   through `download_data` **in the `cli` namespace** (so the test stub keeps working) and
+   returns `build_costume_ids(iter_json_array(...))`; `main` calls it once before the region
+   loop and passes the result to `_parse_region` → `build_servants`.
+9. **Tests.**
+   - `test_pipeline.py`: plain servant (nums 1/2/3 → `[1,2,3,4]`/`[2,3,4]`/`[3,4]`,
+     costume listed on every skill); `condLimitCount 4` → `[4]`; U-Olga-shaped swap incl.
+     base S3 → `[]`; Melusine-shaped `[3, costume 13]`; Mash-shaped costume kits with base
+     skills excluded; gate 3 covering ascension 4; ascension keys taken from
+     `faces.ascension` + fallback; Elisabeth-shaped NPs; Mash-shaped costume NPs; unmapped
+     costume gate → `ValueError`; mystic code → empty; transform `SetLimitCount 1` → 2 and
+     `UseUserSpecifiedLimitCount` → 0. The four existing gated-skill/NP tests pass a
+     `costume_ids` map.
+   - `test_skill.py`: `create_skill` passes the new params through; defaults are empty;
+     transform normalization cases.
+   - `test_pb.py`: `make_skill` / `make_servant` fixtures gain non-empty lists; round-trip
+     asserts incl. the empty default and the updated transform value.
+   - `test_utils.py`: `iter_json_array` on compact and indented arrays, nested arrays inside
+     items, non-array → `ValueError`.
+   - `test_cli.py`: fixture gains `nice_servant_lore`; assert it is requested once for JP+NA
+     and that costume ids reach both regions' output.
+10. **Docs.** `docs/fga_data_parser.md`: data flow gains the lore export; new section
+    "Ascensions, costumes and stage availability" with the facts above, the rule, the
+    expected-output table, the `commands`/`status` 1–3 sprite-stage note (maps verbatim) and
+    the transform normalization; update the "Form/costume-gated skills and NPs",
+    "transformServant svals" and schema-decisions parts; future idea — craft-essence MLB
+    skill gating (`condLimitCount 0/4`). `README.md`: one clause on the lore export.
+
+## Verify
+
+1. `uv run python scripts/generate_proto.py` after the proto edits.
+2. `uv run pytest`, `uv run ruff check .`, `uv run ruff format --check .`.
+3. Smoke run `uv run fga-data-parser` (cold cache downloads the lore export) and check
+   `servant_data.json` against the expected-output table, plus:
+   - only the 5 gated servants have an entry whose `ascensions` differs from its
+     `condLimitCount` default or a non-empty difference in costumes across slots;
+   - every `ascensions` value is a key of that servant's `assets.faces.ascension`, every
+     `costumes` value a key of `assets.faces.costume`;
+   - `assets` blocks are identical to the previous output (maps untouched);
+   - parse `servant_data.pb` and compare the lists for Mash and Melusine against the JSON;
+   - mystic-code skills carry empty lists.
+4. Re-run to confirm the cached lore file is reused and the output is byte-identical.
+
+## Notes
+
+- Per AGENTS.md: never commit, never stage — the user reviews and commits.
+- Generated `*_pb2.py` / `*_pb2.pyi` stay gitignored; regenerate after any `.proto` change.
+- No workflow change needed (cache glob already matches).
+- Deliberately not modelled: quest-gated skills (`condQuestId`), rank-up choice within a
+  slot, and NP swaps done by skills other than `transformServant` (e.g. Mash's 800108).
+
+## Implementation notes
+
+**Lore export verified (step 2).** `export/JP/nice_servant_lore.json` is 96,165,697 bytes
+(~92 MB, vs 70 MB for `nice_servant.json`), the same 491 servants, every one with a
+`profile`. `profile.costume` is keyed by the `battleCharaId` string and holds
+`{id, costumeCollectionNo, battleCharaId, name, shortName, detail, priority}`: 154
+costumes on 120 servants, matching Chaldea's dataset. It resolves every costume gate in
+all five regions.
+
+**Deviations from the plan above** (same output, simpler code):
+
+1. **No streaming decoder.** The plan hedged against an unknown file size with
+   `iter_json_array`. At ~92 MB the export is the same size class as the `nice_servant.json`
+   the CLI already loads whole, so `read_data` is used and `utils.py` / `test_utils.py` are
+   untouched.
+2. **Resolution lives in `build_servants`.** Instead of threading `ascensions` / `costumes`
+   through `_parse_skills` and `_build_nps`, `build_servants` calls `_resolve_stages` on
+   the built `Servant` (NPs have no unlock threshold; skills use their `condLimitCount`).
+   The two builders are unchanged apart from passing empty lists to `Skill.create`, and
+   mystic-code skills stay empty without a special case.
+3. **Costumes are keyed by asset key, not costume id.** `_servant_stages` returns
+   `costume asset key -> costume id`, with `None` for an asset the lore export lists no
+   costume for. Found on real data: Hyde (600710) carries its base servant Jekyll's costume
+   assets, but the lore registers the costume under Jekyll (600700) only. Keying by asset
+   key keeps that costume listed for Hyde's skills, and the id is still what gates test.
+4. **Gates are read off `locked`** rather than re-scanning the raw data, so lock collection
+   is untouched and the two views cannot disagree.
+
+**Findings on real data.**
+
+- The expected-output table and every transform value above match the JP output exactly.
+- CN's Typhon Ephemeros (2801100) has an ascension-gated skill-3 variant that JP does not
+  have yet; the rule handles it like U-Olga Marie's kit.
+- Melusine's costumes 11/12 are her 1st/2nd-ascension looks as dresses and 13 the dragon
+  look, which is exactly why her transform skill is usable in 11/12 and not 13.
+
+**Verification.**
+
+- `uv run pytest`: 185 passed (161 before, +24). `ruff check` / `ruff format --check` clean.
+- Full five-region CLI run with a cold lore cache: ~10 s. A second run is byte-identical
+  for all four JP outputs.
+- Against the pre-change output: `assets` identical on all 479 servants, and the only value
+  change outside the new fields is Ptolemaios' back-transform (`1 → 2`).
+- Protobuf and JSON agree on `ascensions` / `costumes` for all 2,516 skill and NP entries.
+- Invariants on all five regions: stage lists are subsets of the servant's own asset keys,
+  and outside the gated servants every skill lists exactly the ascensions its
+  `condLimitCount` unlocks and every costume asset.
+- Size: `servant_data.pb` +1.0 % (1,732,653 → 1,749,851 bytes), `servant_data.json` +7.9 %
+  (3,465,899 → 3,738,893 bytes); `mystic_code_data.pb` unchanged.
