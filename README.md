@@ -16,7 +16,8 @@ uv run fga-data-parser
 ```
 
 This downloads the raw servant, mystic code, and craft essence data for all
-game regions (JP, CN, TW, KR, NA), caches it next to the generated files, and
+game regions (JP, CN, TW, KR, NA), plus the JP servant lore export (it links
+costume ids to costume assets), caches it next to the generated files, and
 writes (JSON for humans, protobuf for applications):
 
 - `servant_data.json` / `servant_data.pb`
