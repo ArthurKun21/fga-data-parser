@@ -1,4 +1,5 @@
 import logging
+from collections import defaultdict
 from typing import Any
 
 from .craft_essence import CraftEssence, CraftEssenceAssets, CraftEssenceSkill
@@ -24,13 +25,27 @@ PLAYABLE_TYPES = {"normal", "heroine"}
 # ...) are deliberately not captured.
 EQUIP_WITH_TARGET_COSTUME = "equipWithTargetCostume"
 
+# Highest internal limitCount of each ascension (the inverse of
+# skill.LIMIT_COUNT_ASCENSION). A skill unlocks, and a gate applies, in every
+# ascension whose limitCount reaches it, which is why the 4th ascension (4)
+# follows a 3rd-ascension gate (3).
+ASCENSION_MAX_LIMIT_COUNT = {1: 0, 2: 2, 3: 3, 4: 4}
 
-def build_servants(raw_servants: list[dict[str, Any]], *, region: str = "JP") -> list[Servant]:
+
+def build_servants(
+    raw_servants: list[dict[str, Any]],
+    *,
+    region: str = "JP",
+    costume_ids: dict[int, dict[int, int]] | None = None,
+) -> list[Servant]:
     """Convert raw Atlas servant data into Servant models, sorted by collection number.
 
     The FGA-facing name fixes and dedupe suffixes only apply to JP names;
     other regions must keep their official text because it feeds the
     translation table as values.
+
+    costume_ids: servant id -> costume id -> battleCharaId (see
+    build_costume_ids); without it only ascensions can be resolved.
     """
     playable = [raw for raw in raw_servants if raw.get("type") in PLAYABLE_TYPES]
     playable.sort(key=lambda raw: raw.get("collectionNo", 0))
@@ -69,6 +84,20 @@ def build_servants(raw_servants: list[dict[str, Any]], *, region: str = "JP") ->
             nps=_build_nps(raw.get("noblePhantasms", [])),
             skills=_parse_skills(raw.get("skills", [])),
             append_passives=_build_append_passives(raw.get("appendPassive", [])),
+        )
+        ascensions, costumes = _servant_stages(raw, costume_ids or {})
+        # Noble Phantasms carry no unlock threshold; skills unlock at their
+        # condLimitCount.
+        _resolve_stages(servant.nps, ascensions=ascensions, costumes=costumes)
+        _resolve_stages(
+            servant.skills,
+            ascensions=ascensions,
+            costumes=costumes,
+            unlocks={
+                raw_skill.get("id", 0): raw_skill.get("condLimitCount", 0)
+                for raw_skill in raw.get("skills", [])
+                if raw_skill.get("functions")
+            },
         )
         servant_list.append(servant)
 
@@ -135,6 +164,24 @@ def build_craft_essences(raw_equips: list[dict[str, Any]]) -> list[CraftEssence]
 
     craft_essence_list.sort(key=lambda craft_essence: craft_essence.collection_no)
     return craft_essence_list
+
+
+def build_costume_ids(lore_servants: list[dict[str, Any]]) -> dict[int, dict[int, int]]:
+    """Map servant id -> costume id -> battleCharaId from the nice_servant_lore export.
+
+    Only the lore export links the costume id a skill or noble Phantasm is
+    gated by to the battleCharaId its costume assets are keyed by.
+    """
+    costume_ids: dict[int, dict[int, int]] = {}
+    for raw in lore_servants:
+        profile = raw.get("profile") or {}
+        costumes = {
+            costume["id"]: costume["battleCharaId"]
+            for costume in (profile.get("costume") or {}).values()
+        }
+        if costumes:
+            costume_ids[raw.get("id", 0)] = costumes
+    return costume_ids
 
 
 def _build_craft_essence_assets(extra_assets: dict[str, Any]) -> CraftEssenceAssets:
@@ -296,6 +343,119 @@ def _equip_costume_locks(
     return [locks[limit_count] for limit_count in sorted(locks)]
 
 
+def _servant_stages(
+    raw_servant: dict[str, Any], costume_ids: dict[int, dict[int, int]]
+) -> tuple[list[int], dict[int, int | None]]:
+    """Collect the stages a servant's skills and NPs are resolved against.
+
+    Ascensions are the keys of its face assets (every ascension when it has
+    none, e.g. unreleased servants). Costumes are keyed by costume asset key
+    (battleCharaId), holding the costume id its skill gates refer to. The id
+    comes from the lore export and is None for assets it lists no costume for,
+    e.g. an alternate form sharing its base servant's costume (Hyde 600710).
+    """
+    faces = raw_servant.get("extraAssets", {}).get("faces", {})
+    ascensions = sorted(int(key) for key in faces.get("ascension", {}) if int(key) > 0)
+    if not ascensions:
+        ascensions = list(ASCENSION_MAX_LIMIT_COUNT)
+
+    costume_by_asset = {
+        battle_chara_id: costume_id
+        for costume_id, battle_chara_id in costume_ids.get(raw_servant.get("id", 0), {}).items()
+    }
+    asset_keys = sorted(faces.get("costume", {}), key=int)
+    costumes = {int(key): costume_by_asset.get(int(key)) for key in asset_keys}
+    return ascensions, costumes
+
+
+def _ascension_reaches(ascension: int, limit_count: int) -> bool:
+    """Whether an ascension's limitCount has reached the given one."""
+    return ASCENSION_MAX_LIMIT_COUNT[ascension] >= limit_count
+
+
+def _gated_ascensions(ascensions: list[int], gates: set[int]) -> set[int]:
+    """The ascensions a set of ascension gates (limitCounts) applies to."""
+    return {
+        ascension
+        for ascension in ascensions
+        if any(_ascension_reaches(ascension, gate) for gate in gates)
+    }
+
+
+def _split_gates(locked: list[SkillLocked]) -> tuple[set[int], set[int]]:
+    """Split stage gates into ascension gates (limitCounts) and costume ids."""
+    return (
+        {lock.ascension for lock in locked if lock.ascension is not None},
+        {lock.costume for lock in locked if lock.costume is not None},
+    )
+
+
+def _resolve_stages(
+    entries: list[Skill | NoblePhantasm],
+    *,
+    ascensions: list[int],
+    costumes: dict[int, int | None],
+    unlocks: dict[int, int] | None = None,
+) -> None:
+    """Fill in the ascensions and costumes each entry is usable in.
+
+    Entries sharing a slot (num) are resolved together: a gated entry is usable
+    exactly where one of its gates applies, and an ungated one wherever it is
+    unlocked and no slot sibling is gated, so a gated kit replaces the base
+    kit. An ascension gate applies from its ascension on (the 4th follows the
+    3rd); a costume gate applies to that costume alone. Costumes sit at the
+    final ascension, so unlock thresholds are not applied to them.
+
+    costumes: costume asset key -> costume id (see _servant_stages); a costume
+    the lore export has no id for belongs to no gate, so ungated entries stay
+    usable in it.
+    unlocks: entry id -> the limitCount it unlocks at (skills only).
+    """
+    unlocks = unlocks or {}
+    every_ascension, every_costume = set(ascensions), set(costumes.values())
+    slots: dict[int, list[Skill | NoblePhantasm]] = defaultdict(list)
+    for entry in entries:
+        slots[entry.num].append(entry)
+
+    for slot in slots.values():
+        gates = [_split_gates(entry.locked) for entry in slot]
+        for index, entry in enumerate(slot):
+            ascension_gates, costume_gates = gates[index]
+            # A costume gate with no costume to resolve to would silently
+            # misplace the whole slot, so it fails loudly instead.
+            if missing := costume_gates - every_costume:
+                raise ValueError(
+                    f"Entry {entry.id} is gated to costume id(s) {sorted(missing)} "
+                    "that have no costume assets"
+                )
+            gated = bool(ascension_gates or costume_gates)
+            siblings = gates[:index] + gates[index + 1 :]
+            sibling_ascensions = {gate for other_gates, _ in siblings for gate in other_gates}
+            sibling_costumes = {
+                costume_id for _, other_costumes in siblings for costume_id in other_costumes
+            }
+
+            # A gated entry is usable exactly where its own gates apply; an
+            # ungated one wherever no slot sibling is gated.
+            usable = (
+                _gated_ascensions(ascensions, ascension_gates)
+                if gated
+                else every_ascension - _gated_ascensions(ascensions, sibling_ascensions)
+            )
+            usable_costumes = costume_gates if gated else every_costume - sibling_costumes
+            unlocked_at = unlocks.get(entry.id, 0)
+            entry.ascensions = [
+                ascension
+                for ascension in ascensions
+                if ascension in usable and _ascension_reaches(ascension, unlocked_at)
+            ]
+            entry.costumes = sorted(
+                asset_key
+                for asset_key, costume_id in costumes.items()
+                if costume_id in usable_costumes
+            )
+
+
 def _transform_target_ids(raw_servant: dict[str, Any]) -> set[int]:
     """Collect the servant ids this servant's skills and NPs transform it into.
 
@@ -332,6 +492,9 @@ def _parse_skills(
     Skills with an empty functions list are placeholders for not-yet-live
     entries (newly released servants ship them while still locked) and are
     dropped; numbering stays contiguous over the kept skills.
+
+    The stages each skill is usable in depend on the whole servant, so they
+    start empty here and are resolved by build_servants.
     """
     skill_list: list[Skill] = []
     for index, raw in enumerate(raw for raw in raw_skills if raw.get("functions")):
@@ -347,6 +510,8 @@ def _parse_skills(
             locked=_equip_costume_locks(
                 [entry.get("releaseConditions") for entry in raw.get("skillSvts", [])]
             ),
+            ascensions=[],
+            costumes=[],
         )
         skill_list.append(skill)
     return skill_list

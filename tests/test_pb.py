@@ -58,6 +58,8 @@ def make_skill() -> Skill:
             ),
         ],
         locked=[SkillLocked(costume=12), SkillLocked(costume=13)],
+        ascensions=[3, 4],
+        costumes=[100130],
     )
 
 
@@ -90,6 +92,7 @@ def make_servant() -> Servant:
                 detail="Deal heavy damage to all enemies.",
                 card_type=CardType.BUSTER,
                 locked=[SkillLocked(costume=17), SkillLocked(costume=19)],
+                ascensions=[1, 2, 3, 4],
             )
         ],
         skills=[make_skill()],
@@ -135,11 +138,16 @@ def test_servant_round_trip() -> None:
     assert np.card_type == common_pb2.CardType.BUSTER
     # The unset side of a gate round-trips as the proto default 0.
     assert [(lock.costume, lock.ascension) for lock in np.locked] == [(17, 0), (19, 0)]
+    assert np.ascensions == [1, 2, 3, 4]
+    # An empty stage list round-trips as absent on the wire.
+    assert np.costumes == []
 
     skill = servant.skills[0]
     assert skill.id == 1
     assert skill.cooldown == 7
     assert [(lock.costume, lock.ascension) for lock in skill.locked] == [(12, 0), (13, 0)]
+    assert skill.ascensions == [3, 4]
+    assert skill.costumes == [100130]
     assert [function.target for function in skill.functions] == [
         common_pb2.SkillTarget.CHOICE_2,
         common_pb2.SkillTarget.TARGET_ONE,

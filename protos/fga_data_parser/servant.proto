@@ -27,9 +27,18 @@ message NoblePhantasm {
   // Atlas "detail": the description with level-dependent values already
   // resolved (the "unmodifiedDetail" field keeps [{0}] placeholders).
   string   detail    = 7;
+  // Ascensions (1-4) and costumes this noble Phantasm is usable in, with the
+  // same meaning and resolution as on Skill (see Skill.ascensions).
+  repeated int32    ascensions = 8;
+  repeated int32    costumes   = 9;
 }
 
-// Image URLs for one aspect of a servant, keyed by ascension, costume id, etc.
+// Image URLs for one aspect of a servant, keyed by stage.
+// ascension: keys "1"-"4" for faces and chara_graph; commands and status only
+// have the three battle-sprite stages "1"-"3", where ascension 4 uses stage 3.
+// costume: keyed by the costume's battleCharaId (the keys Skill.costumes
+// refers to), not by the Atlas costume id. The maps are emitted as Atlas
+// provides them.
 message ServantAssetGroup {
   map<string, string> ascension       = 1;
   map<string, string> costume         = 2;

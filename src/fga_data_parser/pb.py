@@ -75,6 +75,8 @@ def _noble_phantasm_message(noble_phantasm: NoblePhantasm) -> servant_pb2.NobleP
             servant_pb2.NoblePhantasmTarget.Value(target.name) for target in noble_phantasm.targets
         ],
         locked=[_skill_locked_message(lock) for lock in noble_phantasm.locked],
+        ascensions=noble_phantasm.ascensions,
+        costumes=noble_phantasm.costumes,
     )
 
 
@@ -134,6 +136,8 @@ def _skill_message(skill: Skill) -> common_pb2.Skill:
         cooldown=skill.cooldown,
         functions=[_script_function_message(function) for function in skill.functions],
         locked=[_skill_locked_message(lock) for lock in skill.locked],
+        ascensions=skill.ascensions,
+        costumes=skill.costumes,
     )
 
 

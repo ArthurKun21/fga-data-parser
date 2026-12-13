@@ -14,6 +14,10 @@ class NoblePhantasm(Model):
     targets: list[NoblePhantasmTarget] = Field(default_factory=list)
     # Stage gates (see SkillLocked); empty = available in every form.
     locked: list[SkillLocked] = Field(default_factory=list)
+    # Stages the noble Phantasm is usable in, resolved per slot exactly like
+    # Skill.ascensions / Skill.costumes.
+    ascensions: list[int] = Field(default_factory=list)
+    costumes: list[int] = Field(default_factory=list)
 
 
 class ServantAssetGroup(Model):

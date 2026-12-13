@@ -63,7 +63,11 @@ message noblePhantasm3Update {
 message TransformDetail {
   // This is the id for the servant being transformed. (svals/<N>/Value)
   int32 target = 1;
-  // This is the ascension for the servant being transformed. (svals/<N>/SetLimitCount)
+  // This is the ascension for the servant being transformed, as the same 1-4
+  // ascension key the ServantAssetGroup ascension maps and Skill ascensions
+  // use (converted from svals/<N>/SetLimitCount, the game's internal
+  // limitCount). 0 when the transform keeps the current ascension: no
+  // SetLimitCount, or UseUserSpecifiedLimitCount is 1.
   // This is going to be used when the target is equal to the current servant's id.
   // meaning it would transform into different ascension of the same servant.
   int32 ascension = 2;
@@ -127,8 +131,24 @@ message Skill {
   repeated ScriptFunction functions = 7;
   // Stage gates from skillSvts releaseConditions of condType
   // "equipWithTargetCostume"; empty = available in every form. Other release
-  // condition types (questClear etc.) are not captured.
+  // condition types (questClear etc.) are not captured. This is the raw gate
+  // list: its costume side is the Atlas costume id, not the asset key.
   repeated SkillLocked locked = 8;
+  // Ascensions (1-4) this skill is usable in, ascending: the keys of
+  // ServantAssetGroup ascension. Resolved from the skill's unlock ascension
+  // (Atlas condLimitCount), its "locked" gates and the gates of the other
+  // skills in the same slot - a gated skill replaces its ungated slot
+  // sibling, so a kit that swaps at ascension 3 lists [1, 2] for the base
+  // skills and [3, 4] for the replacement. Empty for mystic-code skills, and
+  // for a skill that is never usable in a plain ascension: one that only
+  // exists in costumes, or one whose slot is already taken over in every
+  // ascension it unlocks in.
+  repeated int32 ascensions = 9;
+  // Costumes this skill is usable in, ascending: the keys of
+  // ServantAssetGroup costume (the costume's battleCharaId). Resolved the
+  // same way as ascensions. Empty when the servant has no costumes or none
+  // that use this skill.
+  repeated int32 costumes = 10;
 }
 
 // Card type of the noble Phantasm (Atlas "card" field; "1" arts, "2"
