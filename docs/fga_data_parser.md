@@ -258,7 +258,57 @@ export plus `profile`"): `profile.costume[battleCharaId] = {id, battleCharaId,
 …}`, 154 costumes on 120 servants as of 2026-12 (`pipeline.build_costume_ids`). A costume gate the
 export has no costume for raises instead of silently misplacing the slot.
 Costume assets the export lists no costume for — Hyde 600710 shares Jekyll's
-costume — belong to no gate, so ungated entries stay usable in them.
+costume — belong to no gate, so ungated entries stay usable in them. Both sides
+of the link are emitted per costume (`Costume.battle_chara_id` /
+`Costume.costume_id`, the latter 0 in Hyde's case).
+
+**Costumes** (`Servant.costumes`, one `Costume` per `faces.costume` asset key,
+`pipeline._build_costumes`) are the costume-side view of the same resolution,
+so the id spaces meet in one object:
+
+- `battle_chara_id` — the asset key, as in `assets.*.costume` and
+  `Skill.costumes`;
+- `costume_id` — the Atlas costume id, as in `SkillLocked.costume` and in the
+  `ascensionAdd` maps keyed by it (`overwriteClassPassive`, the stat overrides);
+- `ascensions` — the ascensions the costume shares its form with: those in
+  which **the same gated skills and NPs** are usable as in the costume. Only
+  gates count; unlock thresholds are ignored as they are for costumes. A
+  servant without an ascension gate has a kit that does not depend on the
+  ascension, so every costume stays untied (`[]`) — most costumes. Mash's
+  costumes also stay `[]`: her kits swap between costumes, and no ascension has
+  them.
+- `skill_ids` / `np_ids` — the ids of the servant's `skills` / `nps` whose
+  `costumes` hold the asset key, in servant order.
+
+The game — and Chaldea's Laplace — treat a costume as a stage of its own next
+to the ascensions, never as an ascension: one integer `limitCount` (0–4
+ascension, otherwise the costume's `battleCharaId`) indexes skills, NPs and
+every per-stage override (`Servant.getAscended` in `servant.dart:715-736`,
+`BattleUtils.getShownSkills`/`getShownTds` in `battle_utils.dart:547-571`), and
+Chaldea's hide-list rows list ascensions and costumes side by side
+(`[0,1,2,11,304830,12,304840]` vs `[3,4,13,304850]` for Melusine).
+`Costume.ascensions` derives exactly that grouping from the gates instead of a
+curated list. **A transform overwrites the stage**
+(`svt_entity.dart:1434`, `limitCount = SetLimitCount`): Melusine's skill 888550
+is usable in costumes 304830/304840 only and carries `transform.ascension = 3`,
+which lies outside their `[1, 2]` — after it she is the plain 3rd ascension and
+no costume applies. That needs no separate field.
+
+JP outputs (`ascensions` / `skill_ids` / `np_ids`): Melusine 304830 and 304840
+`[1,2]` / `[886450, 887450, 888550]` / `[304801]`, 304850 `[3,4]` /
+`[886450, 887450, 888575]` / `[304802]`; U-Olga Marie 4000130 `[1,2]` with the
+base kit. Every other costume has `ascensions: []` — the 141 on the remaining
+servants list every skill and NP, Mash's 9 list their costume kits (800140:
+`[457000, 459550, 460250, 744450, 2162350]` / `[800105, 800106, 800108]`;
+800190: `[2476450, 2550, 133550]` / `[800107, 800108]`), and Hyde's shared asset
+lists his five skills with `costume_id` 0. CN additionally ties Typhon
+Ephemeros' 2801130 to `[1,2]`. Melusine's trait overrides agree independently:
+`ascensionAdd.individuality.costume["304830"]` equals `ascension["0"]`, and
+`costume["304850"]` equals `ascension["3"]`.
+
+Not available from the Atlas API: which ascension *look* a costume reproduces
+(`mstSvtCostume.script.supportBaseLimitCount` — 1/2/3 on Melusine's costumes
+11/12/13): the API serves no raw table and `profile.costume` has no `script`.
 
 ### Not-yet-live entries (empty `functions`)
 
@@ -395,6 +445,13 @@ run on both exports.
   can be usable in the *lower* ascensions only (U-Olga Marie), and they are
   shared by `NoblePhantasm` because the same gates swap NPs (Melusine's dragon
   NP is Buster where the base one is Arts).
+- **`Servant.costumes` is the costume-side view** of
+  `Skill`/`NoblePhantasm.costumes`: a `Costume` message per `faces.costume` key
+  holding the asset key, the Atlas costume id, the ascensions the costume
+  shares its kit with, and the ids of the skills/NPs usable in it. The id lists
+  are named `skill_ids` / `np_ids` to tell them from the message-typed
+  `Servant.skills` / `nps`; `costume_id` is a plain `int32` whose 0 means "no
+  costume in the lore export", like the unset side of `SkillLocked`.
 - **NPs carry Atlas' resolved `detail`** (level-dependent values already
   filled in; the raw `unmodifiedDetail` keeps the `[{0}]` placeholders and is
   not emitted), mirroring the skill field.
@@ -434,6 +491,13 @@ run on both exports.
 - **Costume names**: `profile.costume` in the lore export also has each
   costume's `name`/`shortName`; emitting them would feed the translation table
   with new strings, so they are left out until FGA needs them.
+- **Costume overwrites and the ascension look**: `ascensionAdd` carries
+  per-costume overrides — Mash's Paladin costumes (17/19/20) change rarity, cost,
+  ATK/HP and class passives — keyed by the small costume id
+  (`Costume.costume_id`), while `individuality`, `voicePrefix` and `attribute`
+  use `battleCharaId`. Which ascension *look* a costume reproduces exists only
+  in the raw `mstSvtCostume.script.supportBaseLimitCount`, which the Atlas API
+  does not serve.
 - **Servant profile data**: beyond the costume names, the JP lore export
   carries each servant's `cv`, `illustrator`, `stats`, `comments` and voice
   lines under `profile`; none of it is emitted.
