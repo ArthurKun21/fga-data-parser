@@ -47,6 +47,22 @@ class AppendPassive(Model):
     skill: AppendPassiveSkill
 
 
+class Costume(Model):
+    # Key of the servant's costume assets and of Skill.costumes.
+    battle_chara_id: int
+    # Atlas costume id (11+), the costume side of SkillLocked; 0 for costume assets the
+    # lore export lists no costume for (Hyde shares Jekyll's costume).
+    costume_id: int
+    # Ascensions in which the same gated skills and NPs are usable as in the costume. Empty
+    # when the servant's kit does not change with the ascension, or no ascension has the
+    # costume's kit.
+    ascensions: list[int]
+    # Ids of the servant's skills and noble Phantasms usable in the costume, in servant
+    # order.
+    skill_ids: list[int]
+    np_ids: list[int]
+
+
 class Servant(Model):
     id: int
     collection_no: int
@@ -59,6 +75,8 @@ class Servant(Model):
     nps: list[NoblePhantasm]
     skills: list[Skill]
     append_passives: list[AppendPassive]
+    # One per key of assets.faces.costume, in ascending order.
+    costumes: list[Costume]
     # Servant ids this form swaps with (via transform skills or NPs); always
     # references both ways even when the raw data only transforms one way.
     alternate_forms_id: list[int] = Field(default_factory=list)

@@ -99,6 +99,10 @@ def test_cli_writes_jp_proto_and_region_suffixed_json(tmp_path, monkeypatch, reg
     assert (tmp_path / "nice_servant_lore.json").exists()
     assert jp[0]["skills"][0]["costumes"] == [100120]
     assert na[0]["skills"][0]["costumes"] == [100120]
+    # Each region's costumes carry the kit resolved for that region.
+    costume = {"battle_chara_id": 100120, "costume_id": 12, "ascensions": [], "np_ids": [100101]}
+    assert jp[0]["costumes"] == [{**costume, "skill_ids": [1, 2]}]
+    assert na[0]["costumes"] == [{**costume, "skill_ids": [1]}]
 
 
 def test_regions_without_jp_still_load_the_lore_for_costume_ids(tmp_path, monkeypatch) -> None:

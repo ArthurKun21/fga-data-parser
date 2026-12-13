@@ -8,6 +8,7 @@ from .mystic_code import MysticCode
 from .servant import (
     AppendPassive,
     AppendPassiveSkill,
+    Costume,
     NoblePhantasm,
     Servant,
     ServantAssetGroup,
@@ -60,7 +61,18 @@ def _servant_message(servant: Servant) -> servant_pb2.Servant:
         append_passives=[
             _append_passive_message(append_passive) for append_passive in servant.append_passives
         ],
+        costumes=[_costume_message(costume) for costume in servant.costumes],
         alternate_forms_id=servant.alternate_forms_id,
+    )
+
+
+def _costume_message(costume: Costume) -> servant_pb2.Costume:
+    return servant_pb2.Costume(
+        battle_chara_id=costume.battle_chara_id,
+        costume_id=costume.costume_id,
+        ascensions=costume.ascensions,
+        skill_ids=costume.skill_ids,
+        np_ids=costume.np_ids,
     )
 
 

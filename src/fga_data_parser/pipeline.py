@@ -8,6 +8,7 @@ from .mystic_code import Assets, MysticCode
 from .servant import (
     AppendPassive,
     AppendPassiveSkill,
+    Costume,
     NoblePhantasm,
     Servant,
     ServantAssetGroup,
@@ -70,6 +71,22 @@ def build_servants(
             )
             name = _dedupe_name(name, class_name=class_name, seen=name_cache)
 
+        nps = _build_nps(raw.get("noblePhantasms", []))
+        skills = _parse_skills(raw.get("skills", []))
+        ascensions, costumes = _servant_stages(raw, costume_ids or {})
+        # Noble Phantasms carry no unlock threshold; skills unlock at their
+        # condLimitCount.
+        _resolve_stages(nps, ascensions=ascensions, costumes=costumes)
+        _resolve_stages(
+            skills,
+            ascensions=ascensions,
+            costumes=costumes,
+            unlocks={
+                raw_skill.get("id", 0): raw_skill.get("condLimitCount", 0)
+                for raw_skill in raw.get("skills", [])
+                if raw_skill.get("functions")
+            },
+        )
         servant = Servant(
             id=raw.get("id", 0),
             collection_no=raw.get("collectionNo", 0),
@@ -81,23 +98,10 @@ def build_servants(
                 raw.get("extraAssets", {}), collection_no=raw.get("collectionNo", 0)
             ),
             gender=raw.get("gender", ""),
-            nps=_build_nps(raw.get("noblePhantasms", [])),
-            skills=_parse_skills(raw.get("skills", [])),
+            nps=nps,
+            skills=skills,
             append_passives=_build_append_passives(raw.get("appendPassive", [])),
-        )
-        ascensions, costumes = _servant_stages(raw, costume_ids or {})
-        # Noble Phantasms carry no unlock threshold; skills unlock at their
-        # condLimitCount.
-        _resolve_stages(servant.nps, ascensions=ascensions, costumes=costumes)
-        _resolve_stages(
-            servant.skills,
-            ascensions=ascensions,
-            costumes=costumes,
-            unlocks={
-                raw_skill.get("id", 0): raw_skill.get("condLimitCount", 0)
-                for raw_skill in raw.get("skills", [])
-                if raw_skill.get("functions")
-            },
+            costumes=_build_costumes(ascensions, costumes, skills, nps),
         )
         servant_list.append(servant)
 
@@ -454,6 +458,57 @@ def _resolve_stages(
                 for asset_key, costume_id in costumes.items()
                 if costume_id in usable_costumes
             )
+
+
+def _build_costumes(
+    ascensions: list[int],
+    costumes: dict[int, int | None],
+    skills: list[Skill],
+    nps: list[NoblePhantasm],
+) -> list[Costume]:
+    """Describe each costume of a servant, in costume asset key order.
+
+    A costume shares its form with every ascension in which the same gated
+    skills and NPs are usable. Only gates count - unlock thresholds are ignored,
+    as they are for costumes. Without an ascension gate the kit does not depend
+    on the ascension, so every costume stays untied.
+
+    Runs after _resolve_stages: the kit lists read the resolved costumes.
+    """
+    gates = {entry.id: _split_gates(entry.locked) for entry in [*skills, *nps] if entry.locked}
+
+    tied: dict[int, list[int]] = {}
+    if any(ascension_gates for ascension_gates, _ in gates.values()):
+        by_ascension = {
+            ascension: {
+                entry_id
+                for entry_id, (ascension_gates, _) in gates.items()
+                if _gated_ascensions([ascension], ascension_gates)
+            }
+            for ascension in ascensions
+        }
+        for asset_key, costume_id in costumes.items():
+            costume_form = {
+                entry_id
+                for entry_id, (_, costume_gates) in gates.items()
+                if costume_id in costume_gates
+            }
+            tied[asset_key] = [
+                ascension
+                for ascension, ascension_form in by_ascension.items()
+                if ascension_form == costume_form
+            ]
+
+    return [
+        Costume(
+            battle_chara_id=asset_key,
+            costume_id=costume_id or 0,
+            ascensions=tied.get(asset_key, []),
+            skill_ids=[skill.id for skill in skills if asset_key in skill.costumes],
+            np_ids=[np.id for np in nps if asset_key in np.costumes],
+        )
+        for asset_key, costume_id in costumes.items()
+    ]
 
 
 def _transform_target_ids(raw_servant: dict[str, Any]) -> set[int]:

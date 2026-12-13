@@ -16,6 +16,7 @@ from fga_data_parser.pb import (
 from fga_data_parser.servant import (
     AppendPassive,
     AppendPassiveSkill,
+    Costume,
     NoblePhantasm,
     Servant,
     ServantAssetGroup,
@@ -109,6 +110,16 @@ def make_servant() -> Servant:
                 ),
             )
         ],
+        costumes=[
+            Costume(
+                battle_chara_id=100130,
+                costume_id=13,
+                ascensions=[3, 4],
+                skill_ids=[1],
+                np_ids=[100101],
+            ),
+            Costume(battle_chara_id=100131, costume_id=0, ascensions=[], skill_ids=[], np_ids=[]),
+        ],
         alternate_forms_id=[600710],
     )
 
@@ -176,6 +187,29 @@ def test_servant_round_trip() -> None:
     assert append_passive.num == 1
     assert append_passive.skill.id == 3001000
     assert append_passive.skill.original_name == "Append Skill"
+
+    dragon, unregistered = servant.costumes
+    assert (
+        dragon.battle_chara_id,
+        dragon.costume_id,
+        dragon.ascensions,
+        dragon.skill_ids,
+        dragon.np_ids,
+    ) == (100130, 13, [3, 4], [1], [100101])
+    # The zero costume id and the empty lists round-trip as the proto defaults.
+    assert (unregistered.battle_chara_id, unregistered.costume_id) == (100131, 0)
+    assert list(unregistered.ascensions) == []
+    assert list(unregistered.skill_ids) == []
+    assert list(unregistered.np_ids) == []
+
+
+def test_servant_without_costumes_round_trips() -> None:
+    servant = make_servant()
+    servant.costumes = []
+
+    parsed = servant_pb2.ServantList.FromString(servants_to_bytes([servant]))
+
+    assert list(parsed.servants[0].costumes) == []
 
 
 def test_transform_without_payload_is_unset() -> None:
