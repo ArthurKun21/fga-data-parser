@@ -277,7 +277,12 @@ NPs (NPs have no threshold):
 - an ungated entry wherever it is unlocked **and no slot sibling is gated**,
   so a gated kit replaces the base kit instead of adding to it;
 - costumes sit at the final ascension, so unlock thresholds are not applied
-  to them.
+  to them;
+- an ascension gate other than 3 or 4 has never occurred in Atlas data. It is
+  resolved by the same rule and logged as a warning
+  (`pipeline.KNOWN_ASCENSION_GATES`): the "from that ascension on" reading is
+  verified for gate 3 alone, and 5–10 — neither an ascension nor a costume id
+  — matches no ascension at all.
 
 This derives from Atlas data alone what Chaldea ships as a hand-maintained
 hide-list in its own dataset (`ConstData.svtLimitHides`) — compared with it
@@ -365,8 +370,10 @@ independently: `ascensionAdd.individuality.costume["304830"]` equals
 ### Failure modes and edge cases
 
 - **A costume gate without a costume raises.** If the lore export is missing
-  or stale, `Entry … is gated to costume id(s) … that have no costume assets`
-  (`ValueError`) stops the run instead of silently misplacing the slot.
+  or stale, `Servant …: entry … is gated to costume id(s) … that none of its
+  costume assets resolve to` (`ValueError`) stops the run instead of silently
+  misplacing the slot; the message points at the stale
+  `nice_servant_lore.json` cache and `--force`.
 - **A costume asset without a costume id is tolerated.** Hyde's `600740`
   belongs to no gate, so every ungated entry is usable in it and
   `costume_id` is 0.
@@ -376,10 +383,11 @@ independently: `ascensionAdd.individuality.costume["304830"]` equals
 - **Mystic-code skills** never reach `_resolve_stages`: `locked`,
   `ascensions` and `costumes` stay empty.
 - **Entries with empty `functions`** are dropped before resolution
-  (docs/fga_data_parser.md, "Not-yet-live entries"). In JP these are Mash's
-  base NP 800100 (Lord Chaldeas), both of Hyde's NPs 600711/600712 and a
-  placeholder NP 106099 — which is why Hyde's costume lists no NP, in every
-  region.
+  (docs/fga_data_parser.md, "Not-yet-live entries"). In JP these are six
+  entries: Mash's base NP 800100 (Lord Chaldeas), both of Hyde's NPs
+  600711/600712, the placeholder NP 106099 and the pending upgrades 2511650
+  (106300) and 2660550 (605300) — the Hyde pair is why his costume lists no
+  NP, in every region.
 - **Off-slot NPs** (Mash's `num` 8, NP-type-change `97`/`98`) have no gated
   sibling and stay usable everywhere.
 
@@ -400,7 +408,8 @@ asset maps use (`skill.LIMIT_COUNT_ASCENSION`). `0` means the transform keeps
 the current stage: either `UseUserSpecifiedLimitCount: 1` (the Prelati pair)
 or no `SetLimitCount` at all (the Flora pair and every NP transform). In
 practice only Ptolemaios' back-transform differs from the raw value
-(`SetLimitCount: 1` -> ascension 2). An unmapped limitCount raises.
+(`SetLimitCount: 1` -> ascension 2). An unmapped limitCount raises a
+`ValueError` that names the skill.
 
 ### The transform inventory
 
@@ -432,9 +441,13 @@ Melusine has costumes to lose.
 - **Ascension `0` keeps the stage**, costume included. For a self-transform
   that is all there is to it.
 - **A cross-form transform** lands on another servant (`target` is not the
-  servant's own id). Re-resolve against that form's data. None of today's
-  alternate forms shares a costume asset key, so a costume cannot carry over
-  in practice.
+  servant's own id). Re-resolve against that form's data. The stage value is
+  kept unless an ascension is recorded, but a kept **costume does not
+  transfer as a key**: costume asset keys belong to one form, so the new form
+  never lists the old key. Hyde owns Jekyll's costume 600730 under his own
+  key 600740, and François owns no costume at all for Francesca's 505730. No
+  alternate form has a single gate, so its final-ascension kit is its whole
+  kit: read a kept costume the new form does not list as ascension 4.
 
 ### NP transforms
 
@@ -444,6 +457,8 @@ base and strengthened copies). The mechanism is the same `transformServant`
 funcType used by skills, but inside the NP's `functions`; the target id lives
 in svals `Value` (NP functions carry five per-level entries plus `svals2`–
 `svals5` per-overcharge lists — the value is constant across all of them).
+Their svals carry no `SetLimitCount` either, so the stage is kept exactly as
+by a skill transform's ascension `0`, a costume included.
 Such NPs are marked in `NoblePhantasm.targets`; unlike `SkillTarget` the
 `NoblePhantasmTarget` enum is not UI-facing, so it only carries the transform
 value for now — no `TransformDetail`, hence the `—` in the inventory.
@@ -606,9 +621,28 @@ if ascension:
     stage = ascension                # a costume no longer applies
 if transform["target"] != servant["id"]:
     servant = by_id(transform["target"])   # another form: re-resolve on its data
+    if stage > 4 and str(stage) not in servant["assets"]["faces"]["costume"]:
+        stage = 4                    # a kept costume the new form does not list
 skills = usable(servant["skills"], stage)
 ```
 
+- **A kept costume does not survive a cross-form transform.** With
+  `transform.ascension` 0 and another form as `target`, the stage value is
+  still the old costume's `battle_chara_id`, which the new form never lists:
+  François has no costume for Francesca's 505730, and Hyde lists the costume
+  he shares with Jekyll as 600740, not 600730. Looking the stage up as it
+  stands returns an empty kit, hence the fallback above. NP transforms record
+  no ascension and keep the stage the same way, so apply the same rule with
+  the stage from before the NP.
+- **A self-transform that lowers the stage ignores unlock thresholds.**
+  `ascensions` folds in the entry's unlock threshold, which the game checks
+  against the servant's ascension, not against a stage a transform set.
+  Ptolemaios' back-transform lands on ascension 2, and `usable()` drops his
+  forward transform 2281650 (it unlocks at 3) although the game offers it
+  again there; Laplace, which never applies `condLimitCount` in battle,
+  shows it. After a transform, read the kit of the new stage from `locked`
+  instead: the entries one of whose gates applies there, plus the ungated
+  ones of every slot no sibling is gated to there.
 - **Pick one entry per slot yourself.** `num` is the slot; a slot can hold an
   entry and its strengthened copy, which the player only gains through a
   rank-up quest (`condQuestId`, not emitted), or — without a gate — several
@@ -943,11 +977,14 @@ and `nps` by it, or read a costume's kit directly.
 - **Source of the tie.** Chaldea curates `svtLimitHides`; the parser derives
   the same grouping from the gates. Compared stage by stage (leaving out
   unlock thresholds, which Laplace does not apply), the two give the same kit
-  for every stage of Melusine, Ptolemaios and U-Olga Marie and for every
-  obtainable costume of Mash but one. They part ways in four places — the
-  list is behind the data:
+  for every stage of Melusine and Ptolemaios, for the ascensions of U-Olga
+  Marie and for every obtainable costume of Mash but one. They part ways in
+  five places — the list is behind the data:
   - it has no row for Elisabeth 306200, so Laplace offers all three of her
     NPs in every ascension where the gates replace 306201 from ascension 3;
+  - no row names U-Olga Marie's costume 4000130 either: her two rows cover
+    limitCounts 0–4 only, so nothing is hidden in the costume and Laplace
+    shows both kits where the gates give it the base kit of ascensions 1–2;
   - it predates costume 20 (常夏の水着Ver.03, `800210`): Chaldea's
     dataset lists the costume, but no row names it, so nothing is hidden for
     it and all three kits are shown; the gates put it in the Paladin kit;

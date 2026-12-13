@@ -69,7 +69,9 @@ The maps are emitted verbatim, and their keys differ by group:
 - `costume`: keyed by the costume's `battleCharaId` (e.g. Mash's Ortinacos is
   `800140`), not by the costume id skills are gated by — see "Stages:
   ascensions, costumes and transforms" below.
-- `faces.costume` keys always equal `charaGraph.costume` keys.
+- `costume` keys: `faces` is the superset of the other groups — Francesca
+  Prelati 505700 and Hyde 600710 have a costume face with no `chara_graph`
+  entry — which is why stage resolution keys on `faces.costume`.
 
 **Special case:** servants with `collection_no == 0` (not yet obtainable —
 e.g. Prelati, Jekyll & Hyde, Flora, Aozaki Aoko at build time) get an empty
@@ -155,15 +157,16 @@ gate button availability — a separate mechanism that stays uncaptured.
 ### Not-yet-live entries (empty `functions`)
 
 Skills and NPs whose `functions` list is empty are placeholders for entries that are
-not live yet — newly released servants ship full kits this way while still locked.
-The parser drops them (`_parse_skills`, `_build_nps`) instead of emitting dead
-entries. Verified in the JP export: servant 600710's NP 600711 and Mash's base NP
-800100 (Lord Chaldeas) are `"functions": []` while their sibling entries carry
-functions; 7 such entries existed as of 2026-10. A missing `functions` key counts as
-empty too, though the export always includes the key. Mystic-code skills have no
-empty entries today, but the filter applies to them through the shared
-`_parse_skills` regardless, and their index-based `num` stays contiguous over the
-kept skills.
+not live yet — newly released servants ship full kits this way while still locked,
+and a pending upgrade of a released servant shows up the same way. The parser drops
+them (`_parse_skills`, `_build_nps`) instead of emitting dead entries. Six such
+entries exist in the JP export of 2026-12: Mash's base NP 800100 (Lord Chaldeas),
+Hyde's NPs 600711/600712, the placeholder NP 106099 and skills 2511650 (106300) and
+2660550 (605300), all `"functions": []` while their sibling entries carry
+functions. A missing `functions` key counts as empty too, though the export always
+includes the key. Mystic-code skills have no empty entries today, but the filter
+applies to them through the shared `_parse_skills` regardless, and their
+index-based `num` stays contiguous over the kept skills.
 
 ### Name fixes and dedupe
 
