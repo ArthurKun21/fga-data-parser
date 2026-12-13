@@ -175,10 +175,10 @@ Kishinami Hakunon, Ereshkigal (Summer)). These match the JP export's name
 strings and are applied **only when `build_servants` runs with the default
 `region="JP"`** — the other regions' outputs feed the translation table as
 values (see docs/fgo_translate.md), so their official text must survive
-untouched (NA really does ship "Altria"). Duplicate names get ` (<class>)`
-suffixes with a counter loop so JP output names are guaranteed unique —
-exercised by real data (Flora in two classes); non-JP outputs skip the dedupe
-for the same reason.
+untouched (NA really does ship "Altria"; the translation table renames its
+own `na` values). Duplicate names get ` (<class>)` suffixes with a counter
+loop so JP output names are guaranteed unique — exercised by real data (Flora
+in two classes); non-JP outputs skip the dedupe for the same reason.
 
 ### The lore export is the plain export plus `profile`
 

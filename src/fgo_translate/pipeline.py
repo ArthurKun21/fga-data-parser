@@ -85,7 +85,8 @@ def build_translations(
     atlas_entries are the cross-referenced Atlas entries from the parser's
     per-region outputs (see atlas.build_atlas_entries); official regional text
     wins where present, the Chaldea tables only fill gaps, and the mapping
-    patch still wins last like the app's deep merge. used_texts prunes the
+    patch still wins last like the app's deep merge. na values are renamed
+    Altria -> Artoria whatever the source (see _fix_na). used_texts prunes the
     final table to the JP texts the parser outputs contain (see
     atlas.collect_used_texts); None keeps every key. required_texts are the
     translatable parser texts (see atlas.collect_translatable_texts): ones no
@@ -199,11 +200,12 @@ def apply_overwrite_translations(
 ) -> dict[str, dict[str, str | None]]:
     """Fill missing regions from the overwrite table; return the table to persist.
 
-    Existing values are never replaced. A persisted entry holds only the
-    regions missing from the freshly built table — null while unfilled, the
-    applied value once filled, because the next run rebuilds the table from
-    the Chaldea data and would lose the value otherwise. Keys the build fully
-    translated itself, and keys unknown to it, are dropped as clutter.
+    Existing values are never replaced; na fills are renamed like the built
+    values (see _fix_na). A persisted entry holds only the regions missing
+    from the freshly built table — null while unfilled, the applied value once
+    filled, because the next run rebuilds the table from the Chaldea data and
+    would lose the value otherwise. Keys the build fully translated itself,
+    and keys unknown to it, are dropped as clutter.
     """
     updated: dict[str, dict[str, str | None]] = {}
     fills = 0
@@ -213,7 +215,7 @@ def apply_overwrite_translations(
         for region in missing:
             value = entry.get(region)
             if value is not None:
-                setattr(translation, region, value)
+                setattr(translation, region, _fix_na(value) if region == "na" else value)
                 fills += 1
         if missing:
             updated[jp_text] = {region: getattr(translation, region) for region in missing}
@@ -233,8 +235,20 @@ def _translation(jp_text: str, regions: dict[str, str]) -> Translation:
         jp=jp_text,
         cn=regions.get("cn"),
         tw=regions.get("tw"),
-        na=regions.get("na"),
+        na=_fix_na(regions.get("na")),
         kr=regions.get("kr"),
+    )
+
+
+def _fix_na(text: str | None) -> str | None:
+    """Rename Altria to Artoria in NA text, like the parser's JP name fix."""
+    # Atlas and Chaldea both spell the NA name "Altria"; FGA expects "Artoria".
+    # One replace per casing keeps the case. A plain substring replace, so
+    # derived names follow (Mount Altriang).
+    if text is None:
+        return text
+    return (
+        text.replace("Altria", "Artoria").replace("altria", "artoria").replace("ALTRIA", "ARTORIA")
     )
 
 

@@ -79,7 +79,8 @@ pairs those outputs up:
   "Same Name (saber)" included — so a consumer that looks up the text it read
   from the parser data always hits the table. The parser only applies those
   fixes for JP (`build_servants(region=...)`); regional outputs keep their
-  official text because it becomes the table's values.
+  official text because it becomes the table's values (the table renames only
+  its `na` values, see below).
 - Skill and NP descriptions are Atlas' resolved `detail` (level-dependent
   values filled in), not the templated `unmodifiedDetail`.
 - A region that has not received an entity or skill yet simply contributes no
@@ -98,6 +99,15 @@ pairs those outputs up:
   the app's deep merge. Within one source, the first writer of a key claims a
   region and later writers only fill gaps. Patch sections outside
   `TABLE_NAMES` are ignored.
+- **NA renames Altria -> Artoria**: Atlas and the Chaldea mappings both spell
+  the NA servant name "Altria", but FGA expects "Artoria" — the same rename
+  the parser applies to JP names (`_fix_name`). It runs after the merge on
+  every `na` value wherever it came from (Atlas, Chaldea, the patch, an
+  overwrite fill), as one substring replace per casing (`Altria` ->
+  `Artoria`, `altria` -> `artoria`, `ALTRIA` -> `ARTORIA`), so derived names
+  follow ("Mount Altriang" -> "Mount Artoriang"). Only `na` values change: JP
+  keys are lookup strings and stay verbatim, and the other regions are
+  untouched.
 - **Middle-dot aliases**: the parser keeps Atlas' halfwidth katakana middle
   dot (`魔術礼装･カルデア`) while Chaldea keys use the fullwidth `・`; every
   entry is registered under both spellings (fill-only) so one lookup key
@@ -155,6 +165,8 @@ closes that loop:
 - **Fill**: on the next run, non-null region values from the file are applied
   to regions that are still missing. Existing values are never replaced;
   corrections to translations Chaldea/Atlas already provide are out of scope.
+  An `na` fill is renamed like a built value, and the queue entry keeps the
+  renamed value.
 - **Prune**: a key leaves the file when the build itself fully translated it
   (the entry became redundant) or when the key is no longer in the table at
   all (e.g. pruned as unused) — such an entry can never fill anything.

@@ -45,13 +45,27 @@ def write_chaldea_data(tmp_path, *, patch=None) -> None:
                     "CN": "弗兰切斯卡·普勒拉蒂",
                     "NA": "Francesca Prélat",
                 },
+                # NA spells it "Altria"; the table renames it to "Artoria".
+                "アルトリア・ペンドラゴン": {
+                    "JP": None,
+                    "CN": "阿尔托莉雅·潘德拉贡",
+                    "NA": "Altria Pendragon",
+                    "TW": "阿爾托莉亞·潘德拉貢",
+                    "KR": "알트리아 펜드래곤",
+                },
             }
         )
     )
     # Same key as svt_names; only fills the region svt_names left empty.
     (mappings / "entity_names.json").write_bytes(_dumps({"マシュ・キリエライト": {"KR": "매슈"}}))
     (mappings / "ce_names.json").write_bytes(
-        _dumps({"2030年の欠片": {"JP": None, "NA": "A Fragment of 2030"}})
+        _dumps(
+            {
+                "2030年の欠片": {"JP": None, "NA": "A Fragment of 2030"},
+                # A pun on her name; the rename reaches inside the word.
+                "アルトリャン梁山泊": {"JP": None, "NA": "Mount Altriang"},
+            }
+        )
     )
     (mappings / "mc_names.json").write_bytes(
         _dumps(
@@ -366,7 +380,8 @@ def write_atlas_data(tmp_path) -> None:
         ],
         ".na": [
             servant(
-                # The official NA text keeps "Altria"; values are never renamed.
+                # Official NA text: the atlas layer records it verbatim, the
+                # table renames it.
                 name="Altria Pendragon",
                 skills=na_skills,
                 nps=[
@@ -647,6 +662,57 @@ def test_atlas_wins_chaldea_fills_patch_wins_last(tmp_path) -> None:
     assert translations["マシュ・キリエライト"].kr == "매슈"
 
 
+def test_na_text_renames_altria(tmp_path) -> None:
+    write_atlas_data(tmp_path)
+    write_chaldea_data(
+        tmp_path,
+        patch={"ce_names": {"2030年の欠片": {"NA": "Altria's Fragment (Patched)"}}},
+    )
+
+    translations = build_translations(
+        tmp_path / "chaldea-data", atlas_entries=build_atlas_entries(tmp_path / "atlas-data")
+    )
+
+    # Atlas: the official NA text is "Altria Pendragon"; only na changes.
+    artoria = translations["Artoria Pendragon (Saber)"]
+    assert artoria.na == "Artoria Pendragon"
+    assert artoria.jp == "Artoria Pendragon (Saber)"
+    assert artoria.cn == "阿尔托莉雅·潘德拉贡"
+    assert artoria.tw == "阿爾托莉亞．潘德拉剛"  # noqa: RUF001
+    # The Chaldea table: the other regions keep their text.
+    pendragon = translations["アルトリア・ペンドラゴン"]
+    assert pendragon.na == "Artoria Pendragon"
+    assert pendragon.jp == "アルトリア・ペンドラゴン"
+    assert pendragon.cn == "阿尔托莉雅·潘德拉贡"
+    assert pendragon.kr == "알트리아 펜드래곤"
+    assert translations["アルトリャン梁山泊"].na == "Mount Artoriang"
+    # The patch wins last and is renamed too.
+    assert translations["2030年の欠片"].na == "Artoria's Fragment (Patched)"
+
+
+@pytest.mark.parametrize(
+    ("na", "expected"),
+    [
+        ("Altria Pendragon", "Artoria Pendragon"),
+        ("altria face", "artoria face"),
+        ("ALTRIA CASTER", "ARTORIA CASTER"),
+        ("Mount Altriang", "Mount Artoriang"),
+        ("Artoria Pendragon", "Artoria Pendragon"),
+        ("Mash Kyrielight", "Mash Kyrielight"),
+    ],
+)
+def test_na_text_renames_altria_preserving_case(na: str, expected: str) -> None:
+    translations = {"キー": Translation(jp="キー", cn="CN")}
+    overwrite = {"キー": {"na": na}}
+
+    updated = apply_overwrite_translations(translations, overwrite)
+
+    # An overwrite fill is renamed like a built value, case preserved, and the
+    # queue entry keeps the applied value.
+    assert translations["キー"].na == expected
+    assert updated == {"キー": {"tw": None, "na": expected, "kr": None}}
+
+
 def test_middle_dot_keys_alias_both_spellings(tmp_path) -> None:
     write_atlas_data(tmp_path)  # halfwidth ･ key from the parser output
     write_chaldea_data(tmp_path)  # fullwidth ・ key from the Chaldea table
@@ -770,6 +836,7 @@ def test_cli_prunes_to_used_texts(tmp_path) -> None:
     assert exit_code == 0
     json_data = json.loads((tmp_path / "fgo_translate.json").read_text())
     assert "カリスマ B" in json_data["translations"]
+    assert json_data["translations"]["Artoria Pendragon (Saber)"]["na"] == "Artoria Pendragon"
     assert "スキル名" not in json_data["translations"]
     assert "魔術礼装・カルデア" not in json_data["translations"]
 
