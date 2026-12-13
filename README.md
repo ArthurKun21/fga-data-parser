@@ -66,6 +66,7 @@ text, like the Chaldea app does.
 ## Docs
 
 - [docs/fga_data_parser.md](./docs/fga_data_parser.md) — Atlas data-format knowledge, schema decisions, future ideas
+- [docs/ascension_and_costume.md](./docs/ascension_and_costume.md) — the stage model behind skill/NP `ascensions` and `costumes`, transforms, and how Chaldea's Laplace handles stages
 - [docs/fgo_translate.md](./docs/fgo_translate.md) — how Chaldea's translation system works and how we reproduce it
 
 ## Development
