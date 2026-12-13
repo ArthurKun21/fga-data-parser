@@ -13,7 +13,8 @@ Two CLIs in one uv-managed Python package (src layout, Python >= 3.12):
   text table (JP/CN/TW/NA/KR) from the Chaldea app's public mappings, written
   as JSON + protobuf (`fgo_translate`).
 
-See `docs/fga_data_parser.md` and `docs/fgo_translate.md` for data-format
+See `docs/fga_data_parser.md`, `docs/ascension_and_costume.md` (stages:
+ascensions, costumes, transforms) and `docs/fgo_translate.md` for data-format
 knowledge, design decisions, and future ideas before changing behavior.
 
 ## Critical rules
