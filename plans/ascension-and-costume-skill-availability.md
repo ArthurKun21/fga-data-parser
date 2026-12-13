@@ -296,3 +296,187 @@ fixture without `nice_servant`, both region orders, JP not requested) → ruff �
   and 14.24 → 9.63 s (all regions); peak RSS ~0.4 GB either way.
 - `fgo-translate` on the old and the new outputs: identical `fgo_translate.json` / `.pb`;
   the tracked `overwrite_translations.json` untouched.
+
+## Follow-up: costumes carry their ascension tie and kit (`Servant.costumes`)
+
+**Context.** The entry side of stage availability is done (`Skill`/`NoblePhantasm.ascensions` /
+`costumes`), but there is no costume side: a costume exists only as a key of
+`assets.*.costume`, its Atlas costume id is discarded once gates are resolved, and nothing says
+which ascension *form* a costume has or what a transform does to it. Two costume cases are
+therefore only discoverable by scanning every skill: Mash 800100 (each costume brings its own
+kit) and Melusine 304800 (costumes are ascension forms, and her skill 3 turns a costumed
+Melusine into the plain 3rd ascension). **User decisions:** `ascensions` is the kit tie derived
+from Atlas data, not the look; each costume also lists its skill/NP ids.
+
+**Scope:** `protos/fga_data_parser/servant.proto`, `src/fga_data_parser/{servant,pipeline,pb}.py`,
+`tests/{test_pipeline,test_pb,test_cli}.py`, `docs/fga_data_parser.md`, `README.md`.
+
+### How Chaldea does it (`/tmp/chaldea`, read-only)
+
+- **A costume is a stage, not an ascension.** Ascensions (limitCount 0–4) and costumes (their
+  `battleCharaId`; the small costume id is an alias) share one integer stage:
+  `Servant.getLimitName` (`lib/models/gamedata/servant.dart:708-713`) calls anything below 10
+  an ascension and everything else a costume, and `getAscended` (`:715-736`) resolves
+  per-stage overrides costume map → ascension map → base. No code maps a costume to an
+  ascension or reads `mstSvtCostume`.
+- **Kit per stage** = grouped skills minus the hand-maintained `svtLimitHides` rows whose
+  `limits` contain the stage (`lib/app/battle/utils/battle_utils.dart:547-571`). The rows list
+  ascensions and costumes side by side — Melusine `[0,1,2,11,304830,12,304840]` vs
+  `[3,4,13,304850]` — so the form tie exists in Chaldea only as curated data, and it predates
+  Mash's costume 20, which the gates put in the Paladin kit.
+- **A transform overwrites the stage.** `BattleServantData.transformAlly`
+  (`lib/app/battle/models/svt_entity.dart:1426-1436`) sets
+  `playerSvtData.limitCount = svals.SetLimitCount` unless `UseUserSpecifiedLimitCount == 1`,
+  then rebuilds skills/NP through the same filter. The costume stage is replaced by a plain
+  ascension; there is no costume-specific branch.
+- **Not used:** `mstSvtCostume.script.supportBaseLimitCount` (the look's ascension — 1/2/3 on
+  Melusine's costumes 11/12/13; present on 66 of 156 costumes) is not served by the Atlas API
+  (no raw endpoint; `profile.costume` has no `script`) and Chaldea does not read it.
+
+### Raw-data facts (verified on the cached exports)
+
+- `profile.costume` lists 154 costumes on 120 servants — exactly the `faces.costume` asset
+  keys. The output has 155: Hyde 600710 carries Jekyll's costume asset 600740, which the lore
+  registers under 600700 only.
+- The costume id spaces are split: `SkillLocked.costume` and the stat/passive overrides are
+  keyed by the small costume id (`ascensionAdd.overwriteClassPassive.costume` = `{"17","19","20"}`
+  for Mash), while assets, `Skill.costumes`, `voicePrefix` and `individuality` use
+  `battleCharaId`. Today the parser keeps the link only long enough to resolve gates.
+- Gate resolution already encodes the tie. Gated entries usable per stage — Melusine:
+  ascensions 1–2 and costumes 304830/304840 → none; ascensions 3–4 and costume 304850 → skill
+  888575 + NP 304802. U-Olga 4000100 has the same shape (gated kit at 3–4, none in costume
+  4000130). No other servant has both an ascension gate and costumes in JP; CN adds Typhon
+  2801100.
+- Independent corroboration: Melusine's `ascensionAdd.individuality.costume["304830"]` equals
+  her `ascension["0"]` trait list, and `costume["304850"]` equals `ascension["3"]` (= `["4"]`).
+- Skill 888550 (usable in 304830/304840 only) transforms with `SetLimitCount: 3` →
+  `transform.ascension = 3`.
+
+### Design
+
+1. **`Servant.costumes`**: one `Costume` per `faces.costume` asset key — the same source and
+   order as `Skill.costumes` — so the id spaces meet in one object:
+   - `battle_chara_id` — asset key; joins `assets.*.costume` and `Skill.costumes`.
+   - `costume_id` — Atlas costume id (11+); joins `SkillLocked.costume` and the small-id keyed
+     `ascensionAdd` maps. 0 = the lore export lists no costume for the asset (Hyde).
+   - `ascensions` — the ascensions in which **the same gated skills and NPs** are usable as in
+     the costume. Gates only; unlock thresholds are ignored, as they are for costumes. No
+     ascension gate on the servant → `[]` for every costume (the kit does not depend on the
+     ascension — most costumes). Mash → `[]` everywhere: her kits swap between costumes and no
+     ascension has them.
+   - `skill_ids` / `np_ids` — ids of the servant's `skills` / `nps` whose `costumes` hold the
+     asset key, in servant order: the costume-first view of the resolved lists. Named `*_ids`
+     to tell them from the message-typed `Servant.skills` / `nps`.
+2. **A transform needs no schema change.** 888550's target (ascension 3) lies outside costumes
+   304830/304840's `[1, 2]`, so the costume no longer applies — the same thing Laplace does by
+   overwriting the stage. Documented, not re-encoded.
+3. Asset maps stay verbatim; no existing field changes.
+
+**Expected outputs (JP):**
+
+| Servant | `battle_chara_id` (`costume_id`) | ascensions | skill_ids | np_ids |
+|---|---|---|---|---|
+| 304800 | 304830 (11), 304840 (12) | `[1,2]` | `[886450, 887450, 888550]` | `[304801]` |
+| 304800 | 304850 (13) | `[3,4]` | `[886450, 887450, 888575]` | `[304802]` |
+| 4000100 | 4000130 (11) | `[1,2]` | `[2516650, 2517450, 2518650]` | `[4000101]` |
+| 800100 | 800140 (12) | `[]` | `[457000, 459550, 460250, 744450, 2162350]` | `[800105, 800106, 800108]` |
+| 800100 | 800190 (17) | `[]` | `[2476450, 2550, 133550]` | `[800107, 800108]` |
+| 600710 | 600740 (0) | `[]` | all 5 skills | `[]` |
+| other 117 servants | 141 costumes | `[]` | every skill | every NP |
+
+CN adds 2801100 → 2801130 (11): `[1,2]`.
+
+### Implementation
+
+1. This section.
+2. **Protos** — `servant.proto`: top-level `message Costume` (fields 1–5, placed before
+   `Servant` like `ServantAssetGroup`) with comments stating each field's key space and the
+   tie rule; `Servant`: `repeated Costume costumes = 12;`. Then
+   `uv run python scripts/generate_proto.py`.
+3. **`servant.py`** — `Costume(Model)` with the five fields, no defaults; `Servant.costumes:
+   list[Costume]`, required like `nps` / `skills`.
+4. **`pipeline.py`**
+   - `_build_costumes(ascensions, costumes, skills, nps) -> list[Costume]`, pure, reusing
+     `_split_gates` and `_gated_ascensions`: collect the gates of every locked entry; if none
+     is an ascension gate every costume stays untied, otherwise a costume gets each ascension
+     whose gated-usable set equals its own. `skill_ids` / `np_ids` read the resolved
+     `costumes` lists.
+   - `build_servants`: hoist `nps` / `skills` into locals ahead of the two `_resolve_stages`
+     calls and pass `costumes=_build_costumes(ascensions, costumes, skills, nps)` to
+     `Servant(...)`.
+5. **`pb.py`** — `_costume_message`; `_servant_message` passes `costumes=[...]`.
+6. **Tests**
+   - `test_pipeline.py`: new `test_costumes_list_their_kit` (plain servant: both costumes
+     `ascensions == []`, ids mapped, `skill_ids` = all); extend the Melusine-shaped test
+     (`(100120, [1,2], [1])`, `(100130, [3,4], [2])`), the U-Olga-shaped one (both `[1,2]`,
+     `[1,2,3]`), the Mash-shaped skill test (`100110 → [1]`, `100120 → [2,4]`,
+     `100130 → [3]`, all `[]`) and NP test (`np_ids [2,3]` for 100120/100130), and the
+     Hyde-shaped test (`costume_id == 0`); new `test_costume_tie_ignores_unlock_thresholds`
+     (gated skill with `condLimitCount 4` and gate `[3, 13]` → still `[3,4]`); new
+     `test_servant_without_costume_assets_has_no_costumes`.
+   - `test_pb.py`: `make_servant()` gains two costumes (one full, one bare with `costume_id`
+     0); round-trip asserts in `test_servant_round_trip`; new
+     `test_servant_without_costumes_round_trips`.
+   - `test_cli.py`: JP `costumes == [{"battle_chara_id": 100120, "costume_id": 12,
+     "ascensions": [], "skill_ids": [1, 2], "np_ids": [100101]}]`, NA the same with
+     `skill_ids [1]`.
+7. **Docs** — `docs/fga_data_parser.md`: in "Ascensions, costumes and stage availability" add
+   **Costumes** (what `Servant.costumes` holds, the tie rule, Laplace's stage model, the
+   transform consequence, the expected-output table, the two costume-id key spaces) and point
+   "Costume ids" at `Costume.costume_id`; add a schema-decisions bullet; extend the costume
+   future idea with the small-id keyed stat/passive overrides. `README.md`: one clause on the
+   costume list.
+
+### Verify
+
+1. `uv run python scripts/generate_proto.py`; `uv run pytest`; `uv run ruff check .`;
+   `uv run ruff format --check .`.
+2. Smoke run `uv run fga-data-parser` (all five regions) and check the JSON:
+   - `costumes` per servant = the sorted `faces.costume` keys; 155 JP entries, 154 with a
+     non-zero `costume_id`;
+   - `ascensions` matches the expected-output table in all five regions;
+   - for every costume, `skill_ids` / `np_ids` equal the ids of the entries whose `costumes`
+     contain the key;
+   - with `costumes` removed, every region's output equals the pre-change file; mystic-code
+     and craft-essence outputs are byte-identical;
+   - `servant_data.pb`: parse it, compare `costumes` for Melusine and Mash with the JSON,
+     record the size delta.
+3. Append the implementation notes to the plan file (deviations, real-data findings, test
+   count, size delta).
+
+### Notes
+
+- Per AGENTS.md: never commit or stage; regenerate the bindings after the proto edit;
+  `uv run ruff format .` before finishing.
+- Story/NPC costumes that have assets (Mash's 800151, 800200) are listed as before — the list
+  mirrors `faces.costume`.
+- Still not modelled: the look ascension (`supportBaseLimitCount`) and the costume-keyed
+  stat/class-passive/attribute overrides in `ascensionAdd`.
+
+**Implementation notes.** Implemented as planned, no deviations. `_build_costumes` reads the
+gates (`_split_gates`) for the tie and the resolved lists for the kit, so the tie never
+depends on unlock thresholds.
+
+**Findings on real data.**
+
+- The expected-output table matches JP exactly, and the same ties hold in every region: JP 4
+  (Melusine's three costumes, U-Olga's), CN 5 (adds Typhon 2801130), TW/KR/NA 3 (Melusine's).
+  Costumes per region: JP 155 on 121 servants (154 with an id — Hyde's asset is the
+  exception), CN 138, TW 127, KR 125, NA 120.
+- Mash's costume 20 (常夏の水着Ver.03, 800210) is explicit where Chaldea's list is stale: it
+  carries the Paladin kit `[2476450, 2550, 133550]` with NPs `[800107, 800108]`. Costume 19
+  (800200, the story variant) swaps skill 2 for `970660` and NP 800107 for `800197`.
+
+**Verification.**
+
+- `uv run pytest`: 191 passed (187 before, +4). `ruff check` / `ruff format --check` clean.
+- Five-region CLI run on the warm cache: 5.9 s; a second run is byte-identical for all 18
+  outputs.
+- Against the pre-change output: with `costumes` removed, all five regions are identical;
+  every mystic-code and craft-essence output is byte-identical.
+- Invariants on all five regions: `costumes` equals the sorted `faces.costume` keys of every
+  servant, and `skill_ids` / `np_ids` equal the ids of the entries whose `costumes` list the
+  costume.
+- Protobuf and JSON agree on `costumes` for all 479 JP servants.
+- Size: `servant_data.pb` +0.26 % (1,749,851 → 1,754,467 bytes), `servant_data.json`
+  +1.38 % (3,738,893 → 3,790,527 bytes).
