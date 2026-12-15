@@ -4003,9 +4003,6 @@
       "na": "Apply 20% Special Attack [Wild Beast] for yourself [MAX]",
       "kr": "자신에게 [맹수] 특공 상태 20% 부여[최대해방]"
     },
-    "自身に〔生ける炎〕状態「被ダメージ時に敵単体の防御力をダウン(3ターン)＆やけど状態を付与(3ターン)する状態」を付与(3ターン▲)＆防御力をアップ(3ターン)＆Artsカード性能をアップ(3ターン)▲＆NPを増やす▲": {
-      "na": "Apply [Living Flame] state where [Decrease DEF (3 turns) and inflict Burn (3 turns) to a single enemy when damaged (3 turns) ▲] & increase DEF (3 turns) & increase Arts Card effectiveness (3 turns) ▲ & increase NP Gauge ▲ for yourself"
-    },
     "自身に〔男性〕特攻状態を15%付与＆NP獲得量を15%アップ＆宝具使用時にチャージ段階を2段階分上げる(1回)": {
       "tw": "賦予自身對〔男性〕15%的特攻狀態＆NP獲得量提升15%＆使用寶具時Charge階段上升2級(1次)",
       "na": "Apply 15% Special Attack [Male] & increase NP Gain by 15% & increase NP Charge by 2 levels when using NP (1 time) for yourself",
