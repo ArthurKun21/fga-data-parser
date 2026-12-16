@@ -529,8 +529,7 @@
       "kr": "[캐스터] 클래스의 서번트 장착 시, 퀘스트 클리어 시 얻는 마스터 EXP 20% 증가"
     },
     "〔セイバー〕クラスのサーヴァントが装備時のみ、クエストクリア時に得られるマスターEXPを20%増やす": {
-      "na": "Increase the amount of Master EXP gained by 20% when a quest is cleared only if equipped by a [Saber] Class Servant",
-      "kr": "[세이버] 클래스의 서번트 장착 시, 퀘스트 클리어 시 얻는 마스터 EXP 20% 증가"
+      "na": "Increase the amount of Master EXP gained by 20% when a quest is cleared only if equipped by a [Saber] Class Servant"
     },
     "〔バーサーカー〕クラスのサーヴァントが装備時のみ、クエストクリア時に得られるマスターEXPを20%増やす": {
       "na": "Increase the amount of Master EXP gained by 20% when a quest is cleared only if equipped by a [Berserker] Class Servant",
@@ -1166,12 +1165,10 @@
       "kr": "퀘스트 클리어 시 얻는 [혼돈이며 칠기사] 특성의 인연 포인트 4% 증가"
     },
     "クエストクリア時に得られる〔秩序の女性〕の絆を20%増やす[最大解放]": {
-      "na": "Increase Bond gained by 20% when completing quests for [Lawful] Female Servants [MAX]",
-      "kr": "퀘스트 클리어 시 얻는 [질서의 여성] 특성의 인연 포인트 20% 증가[최대해방]"
+      "na": "Increase Bond gained by 20% when completing quests for [Lawful] Female Servants [MAX]"
     },
     "クエストクリア時に得られる〔秩序の女性〕の絆を4%増やす": {
-      "na": "Increase Bond gained by 4% when completing quests for [Lawful] Female Servants",
-      "kr": "퀘스트 클리어 시 얻는 [질서의 여성] 특성의 인연 포인트 4% 증가"
+      "na": "Increase Bond gained by 4% when completing quests for [Lawful] Female Servants"
     },
     "クエストクリア時に得られるマスターEXPを2%増やす＆魔術礼装EXPを2%増やす＆絆を2%増やす＆ドロップで得られるQPの量を2%増やす": {
       "tw": "任務通關時獲得的御主經驗增加2%＆魔術禮裝經驗增加2%＆羈絆點數增加2%＆掉落的QP量增加2%",
@@ -2085,9 +2082,6 @@
       "tw": "時間的終點",
       "kr": "시간의 끝"
     },
-    "剣士の頂に立つもの": {
-      "kr": "검사의 정점에 서는 자"
-    },
     "十王満腹・葛籠の宴海": {
       "tw": "十王滿腹・葛籠宴海",
       "na": "Ten Kings' Full Stomachs, Banquet Sea of Wicker Baskets",
@@ -2897,9 +2891,6 @@
       "tw": "平蜘蛛君",
       "na": "Hiragumo-kun",
       "kr": "히라구모군"
-    },
-    "幸せな花嫁へ": {
-      "kr": "행복한 신부에게"
     },
     "幻術（奇想天外） A": {
       "tw": "幻術（奇想天外） A",
