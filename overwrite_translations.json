@@ -221,7 +221,6 @@
       "kr": "[servantName 306400](랜서) 장착 시 자신의 보구 위력 30% UP + 자신이 필드에 있는 동안 아군 전체에게 ‘근성 발동 시 자신의 NP 10% 증가 상태’ 부여"
     },
     "[servantName 306500](ランサー)装備時のみ、自身がフィールドにいる間、味方全体の宝具威力を10%アップ＆〔混沌〕特攻状態を15%付与": {
-      "cn": "仅限[servantName 306500](枪兵)装备时,自身在场时,己方全体宝具威力提升10%＆付与对〔混沌〕15%的特攻状态",
       "tw": "僅限[servantName 306500](Lancer)裝備時，自身在場時，我方全體寶具威力提升10%＆賦予對〔混沌〕15%的特攻狀態",
       "na": "Increase all allies' NP Strength by 10% & apply 15% Special Attack [Chaotic] to all allies only if [servantName 306500] (Lancer) is equipped with this Craft Essence when they are on the field",
       "kr": "[servantName 306500](랜서) 장착 시에만, 자신이 필드에 있는 동안, 아군 전체의 보구 위력 10% UP＆[혼돈] 특공 상태 15% 부여"
@@ -269,7 +268,6 @@
       "kr": "[servantName 506000](캐스터) 장착 시 자신이 필드에 있는 동안 아군 전체의 아츠 카드 성능 10% UP&[독] 특공 상태 10% 부여"
     },
     "[servantName 506100](キャスター)装備時のみ、自身に毎ターンスター8個獲得状態を付与 ＋ 自身がフィールドにいる間、味方全体に〔秩序〕特攻状態を8%付与＆〔善〕特攻状態を8%付与": {
-      "cn": "仅限[servantName 506100](施术者)装备时,付与自身每回合获得8个暴击星的状态 ＋ 自身在场时,付与己方全体对〔秩序〕8%的特攻状态＆对〔善〕8%的特攻状态",
       "tw": "僅限[servantName 506100](Caster)裝備時，賦予自身每回合獲得8個爆擊星的狀態 ＋ 自身在場時，賦予我方全體對〔秩序〕8%的特攻狀態＆對〔善〕8%的特攻狀態",
       "na": "Gain 8 C. Stars each turn for yourself + apply 8% Special Attack [Lawful] & 8% Special Attack [Good] to all allies only if [servantName 506100] (Caster) is equipped with this Craft Essence when they are on the field",
       "kr": "[servantName 506100](캐스터) 장착 시에만, 자신에게 매 턴 스타 8개 획득 상태 부여 ＋ 자신이 필드에 있는 동안, 아군 전체에게 [질서] 특공 상태 8% 부여＆[선] 특공 상태 8% 부여"
@@ -591,7 +589,6 @@
       "kr": "이제는 지나가 버린 별지기의 증표"
     },
     "うたかたの夢を抱いて EX": {
-      "cn": "怀抱泡影之梦 EX",
       "tw": "懷抱泡影之夢 EX",
       "na": "Embracing an Ephemeral Dream EX",
       "kr": "덧없는 꿈을 안고 EX"
@@ -953,7 +950,6 @@
       "kr": "언더 슬럼"
     },
     "アンチクリスマス EX": {
-      "cn": "反圣诞节 EX",
       "tw": "反聖誕節 EX",
       "na": "Anti-Christmas EX",
       "kr": "안티 크리스마스 EX"
@@ -964,7 +960,6 @@
       "kr": "암브로시아 결정"
     },
     "アーチ・スマイリング": {
-      "cn": "微笑之拱",
       "tw": "微笑之拱",
       "na": "Arch Smiling",
       "kr": "아치 스마일링"
@@ -1224,7 +1219,6 @@
       "kr": "퀘스트 클리어 시에 얻는 마스터 EXP 2% 증가&마술예장 EXP 2% 증가&인연 포인트 2% 증가&드롭으로 얻는 QP 획득량 2% 증가"
     },
     "クネヒト・ループレヒト B": {
-      "cn": "克内希特·鲁普雷希特 B",
       "tw": "克內希特．魯普雷希特 B",
       "na": "Knecht Ruprecht B",
       "kr": "크네히트 루프레히트 B"
@@ -1239,7 +1233,6 @@
       "kr": "클라우디 벌룬의 획득 개수 UP"
     },
     "クラップ・ユア・ハンズ A": {
-      "cn": "拍拍手 A",
       "tw": "拍拍手 A",
       "na": "Clap Your Hands A",
       "kr": "클랩 유어 핸즈 A"
@@ -1387,7 +1380,6 @@
       "kr": "자크 드 몰레 (세이버)"
     },
     "ジャンヌ・ダルク・オルタ・サンタ": {
-      "cn": "贞德·Alter·Santa",
       "tw": "貞德．Alter．Santa",
       "na": "Jeanne d'Arc Alter Santa",
       "kr": "잔 다르크 얼터 산타"
@@ -2797,7 +2789,6 @@
       "kr": "희사의 권유 A"
     },
     "嗤う傍聴者": {
-      "cn": "嗤笑的旁听者",
       "tw": "嗤笑的旁聽者",
       "na": "Laughing Onlooker",
       "kr": "비웃는 방청자"
@@ -2911,7 +2902,6 @@
       "kr": "천안 A+"
     },
     "天草四郎〔サンタ〕": {
-      "cn": "天草四郎〔圣诞〕",
       "tw": "天草四郎〔Santa〕",
       "na": "Amakusa Shirou (Santa)",
       "kr": "아마쿠사 시로[산타]"
@@ -3153,7 +3143,6 @@
       "kr": "유원한 흑색 A"
     },
     "悪い子用プレゼント袋": {
-      "cn": "坏孩子专用礼物袋",
       "tw": "壞孩子用禮物袋",
       "na": "Gift Bag for Bad Children",
       "kr": "나쁜 아이용 선물 가방"
@@ -3204,7 +3193,6 @@
       "kr": "나의 외침에 응하라, 바다의 기사들이여"
     },
     "我が夢はここにありき": {
-      "cn": "我的梦想就在此处",
       "tw": "我的夢想就在此處",
       "na": "My Dream Is Here",
       "kr": "나의 꿈은 여기에 있다"
@@ -3545,7 +3533,6 @@
       "kr": "암살자의 정점에 서는 자"
     },
     "暗黒聖夜に祝福を！": {
-      "cn": "向暗黑圣夜献上祝福！",
       "tw": "向暗黑聖夜獻上祝福！",
       "na": "Blessings to the Dark Holy Night!",
       "kr": "암흑성야에 축복을!"
@@ -3823,7 +3810,6 @@
       "kr": "심연의 사시 B+++"
     },
     "清厳にしてあたたかな夜 A": {
-      "cn": "清净而温暖之夜 A",
       "tw": "清淨而溫暖之夜 A",
       "na": "A Pure, Warm Night A",
       "kr": "청엄하고 따뜻한 밤 A"
@@ -3911,7 +3897,6 @@
       "kr": "백지의 경전(기의 장)"
     },
     "白雪と共に": {
-      "cn": "与白雪一同",
       "tw": "與白雪一同",
       "na": "With the White Snow",
       "kr": "백설과 함께"
@@ -3969,7 +3954,6 @@
       "kr": "마애비문"
     },
     "祈りの果ての果て EX": {
-      "cn": "祈祷尽头的尽头 EX",
       "tw": "祈禱盡頭的盡頭 EX",
       "na": "The Very End of Prayer EX",
       "kr": "기도의 끝의 끝 EX"
@@ -4097,13 +4081,11 @@
       "kr": "성녀의 곁에서 A"
     },
     "聖夜の一頁": {
-      "cn": "圣夜的一页",
       "tw": "聖夜的一頁",
       "na": "One Page of the Holy Night",
       "kr": "성야의 한 페이지"
     },
     "背を押してくれたもの": {
-      "cn": "推我一把的存在",
       "tw": "推我一把的存在",
       "na": "The Thing That Pushed Me Forward",
       "kr": "등을 밀어준 것"
