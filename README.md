@@ -19,16 +19,15 @@ This downloads the raw servant, mystic code, and craft essence data for all
 game regions (JP, CN, TW, KR, NA) and caches it next to the generated files.
 JP servants come from the lore export, which is the plain servant export plus
 each servant's profile; it also links costume ids to costume assets for every
-region. Each costume carries `battle_chara_id`, `costume_id` and
-`appearance_ascensions`. For example, Mélusine's costumes 304830 and 304840
-share the same skills but match `[1]` and `[2]` respectively. An empty
-appearance list means to keep the current ascension. The parser caches JP raw
-costume evidence once for all regions. Use `--force` to refresh both sources.
+region. Each costume carries `battle_chara_id`, `costume_id`, and three
+lists describing its abilities: `skill_ids`, `np_ids`, and the `ascensions`
+that share its gated skills and NPs.
 
-**Consumer migration:** `Costume` fields 3–5 (`ascensions`, `skill_ids`,
-`np_ids`) are retired. To get a costume's skills and NPs, filter each list
-by entries whose `costumes` contain its `battle_chara_id`. Plain ascensions
-still use the `ascensions` lists on skills and NPs.
+`appearance_ascensions` separately lists matching face assets. For example,
+Mélusine's costumes 304830 and 304840 share the same skills but match `[1]`
+and `[2]` respectively. An empty appearance list means to keep the current
+ascension. The parser caches JP raw costume evidence once for all regions.
+Use `--force` to refresh both sources.
 
 It writes (JSON for humans, protobuf for applications):
 
