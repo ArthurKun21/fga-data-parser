@@ -149,15 +149,16 @@ appearance only. Each skill and NP carries its own stage availability.
 Neither appearance nor availability establishes ownership or progression.
 
 Join JP raw rows to JP lore by `(svtId, id)` and use the registered
-`battleCharaId` on that form. The enclosing `profile.costume` key must
-agree with `battleCharaId`. `script.supportBaseLimitCount` values 1 and 2
+`battleCharaId` on that form. A JP owner with costume faces needs an explicit
+`profile.costume` map. Each registration needs a nonempty JP `name` and a
+map key equal to `battleCharaId`. `script.supportBaseLimitCount` values 1 and 2
 already name the first and second appearances. Value 3 covers `[3, 4]`
 because the final portrait uses the third battle appearance. The skill
 limit-count conversion does not apply. A registered ID of 11 or above
 references another costume on the same owner: Mash's 20 → 17 → 3 gives asset
 800210 `[3, 4]` while retaining its own kit.
 
-An absent or null base allows an explicit JP title suffix `（第一再臨）`,
+An absent or null script or base allows an explicit JP title suffix `（第一再臨）`,
 `（第二再臨）` or `（第三再臨）` to supply the appearance. When both sources
 exist they must agree. Descriptions, unlock text and `groupIndex` are ignored.
 Without evidence the list is empty; Hyde 600710's unregistered face 600740
@@ -192,8 +193,11 @@ assets had no verified association. These counts describe that snapshot.
 - **Entries** — `_build_nps` and `_parse_skills` build `nps` and `skills`,
   dropping entries whose `functions` are empty (not live yet). Each entry's
   `releaseConditions` are collected into `locked` by `_equip_costume_locks`.
-- **Stage universe** — `_servant_stages` returns the ascension keys and a
-  `costume asset key -> costume id` map from the lore link. An asset the lore
+- **Stage universe** — `_servant_stages` groups actual ascension face keys,
+  the `costume asset key -> costume id` mapping and the ascensions used for
+  skills and NPs. Only the last can fall back to all four stages. Face keys
+  must be canonical decimal strings. Aliases like `"01"` could point a
+  consumer at a missing face, so the parser rejects them. An asset the lore
   export does not list maps to `None` (Hyde's).
 - **Resolution** — `_resolve_stages` fills `ascensions` and `costumes`: first
   for the NPs (no threshold), then for the skills with each one's
@@ -355,7 +359,7 @@ Chaldea does.
 nothing in `nice_servant.json` links the two: `voicePrefix.costume` is a voice
 index, and there is no formula (Mash's costume 18 is `800151`, not `800180`).
 The link comes from `profile.costume` of `export/JP/nice_servant_lore.json`
-(`pipeline.build_costume_ids`): 154 costumes on 120 servants as of 2026-12.
+(`pipeline.build_costume_lore`): 154 costumes on 120 servants on 2026-12-14.
 Costume ids are region-independent master data and JP is the superset, which
 is why one JP download resolves every region. A costume gate the export has
 no costume for raises instead of silently misplacing the slot. Costume assets
@@ -623,6 +627,24 @@ A gate reads `{"costume": null, "ascension": 3}` or
 
 ## Consumer guide
 
+Keep the selected base ascension and optional costume key together in the
+editor. Use the active form's `assets.faces.ascension` keys for plain choices
+and its `costumes` for dressed choices. List each costume once.
+
+| Edit | Base ascension | Equipped costume |
+| --- | --- | --- |
+| Choose a plain ascension with no costume | Selected key | None |
+| Choose costume `100230` with `[]` | Keep current | `100230` |
+| Choose `304840` with `[2]` | 2 | `304840` |
+| Choose `304850` with `[3, 4]` | Keep 3 or 4, otherwise 3 | `304850` |
+| Manually choose an ascension while dressed | Selected key | Keep if the list is empty or includes the key; otherwise clear |
+| Clear costume | Keep current | None |
+
+Save the base separately when equipped. For example, equipping `304850` at
+4, saving, reopening and removing the costume should restore face 4. Editing
+only the base under a compatible costume preserves the costume's skills and
+NP. A manual ascension edit never selects another costume automatically.
+
 A stage is one value: an ascension key (`1`–`4`) or a `battle_chara_id`.
 An entry is usable in it when the stage appears in the entry's `ascensions`
 or `costumes`:
@@ -632,14 +654,15 @@ def usable(entries, stage):
     key = "ascensions" if stage <= 4 else "costumes"
     return [entry for entry in entries if stage in entry[key]]
 
-melusine["skills"] = usable(melusine["skills"], 304830)   # -> 886450, 887450, 888550
+skills = usable(melusine["skills"], 304830)   # -> 886450, 887450, 888550
 ```
 
 For a costume, read `skill_ids` and `np_ids` directly or pass its
-`battle_chara_id` to `usable()` to get the full entries. An editor can
-keep a separate underlying ascension: keep it when
-`appearance_ascensions` is empty or includes the current value; otherwise
-select the first compatible key. The effective stage stays the costume key.
+`battle_chara_id` to `usable()` to get the full entries. Always resolve
+from the original servant. For a battle editor assuming all skills are
+unlocked, use the per-slot `locked` gates for plain-stage skills.
+`Skill.ascensions` also includes leveling thresholds and can hide a
+transform skill at an early appearance. See the example below.
 
 A transform moves the stage:
 

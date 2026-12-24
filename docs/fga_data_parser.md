@@ -40,11 +40,12 @@ as `raw_costumes_jp_v1_*.json` in `--output-dir`. A warm run works offline;
 `--force` refreshes these inputs together with lore. Even `--regions NA`
 uses JP evidence once, while retaining NA faces, skills and NPs.
 
-The parser stages refreshed lore and raw rows under `--output-dir`. It checks
-the playable catalog, validates `profile.costume` keys against `battleCharaId`
-and, when JP is requested, builds and checks JP servants before promoting the
-files. A fresh grouped response updates any individual cache for the owner.
-Each replacement is atomic and a failed replacement rolls back earlier ones.
+When rebuilding a cached group offline, the loader can reuse complete
+individual records. Once a search goes to Atlas, every missing or partial
+owner needs a fresh direct response. A complete fresh result also updates
+any individual cache for that owner. An unexplained raw costume ID alongside
+an unregistered face triggers a direct lookup; unresolved ambiguity fails
+the build. An asset-only form with an empty raw list is valid.
 
 Acquisition failures, missing registered rows, broken or cyclic references,
 invalid bases and contradictory titles stop generation. Check the owner,
@@ -222,15 +223,14 @@ API's `app/tasks.py`): the plain file is the lore model serialized with
 **JP uses lore for the servant export.** It has to be downloaded anyway for the
 costume ids every region is resolved with, and it carries the servants too, so
 the CLI takes JP's servants from it and never downloads `nice_servant.json`
-for JP (`cli._load_lore`): one download and one parse serve both uses, and
+for JP (`cli._parse_servants`): one download and one parse serve both uses, and
 JP's servants and the costume ids cannot disagree. The raw costume queries
 are separate from these exports. The
 other regions keep `nice_servant.{region}.json` — a lore export would only
 add data they do not use.
 
-- JP's servants are built inside the lore loader and handed to
-  `_parse_region` prebuilt, so the raw document is released before any other
-  region is parsed, whatever the `--regions` order.
+- JP's servants are built and serialized first so the raw document is
+  released before any other region is parsed, whatever the `--regions` order.
 - They are built only when JP is among the requested regions, so
   `--regions NA` still sidesteps a JP-only strict-parse failure.
 - `profile` is dropped from the raw servants once the costume map exists, so
@@ -345,21 +345,23 @@ run on both exports.
 - **Command codes / other entity types** ( Atlas also exports
   `nice_command_code.json`) would follow the same pattern if needed.
 
-## Local comparison and release review
+## Servant output replacement and release review
 
-For JP, the CLI reads the existing `servant_data.json` in `--output-dir`
-before parsing. `build_servants` validates the new associations and compares
-them by owner and asset before any region's output is written. First runs,
-exports entirely predating `costumes` or `appearance_ascensions`, and additions
-are allowed. Mixed schemas, invalid lists, duplicate owners or assets, changes
-and losses stop generation. `--force` preserves the comparison. Non-JP runs
-skip it. For a legitimate change, generate a fresh export in an empty scratch
-directory, verify the logged owner and asset against Atlas, and adopt the
-reviewed output directory with its matching caches.
+The CLI validates the current catalog on every run. `servant_data.json` is
+output only. A successful run replaces the requested servant files even if an
+old file is unreadable, uses an earlier schema or contains different appearance
+associations. A regional-only refresh can update shared JP evidence; the next
+JP build uses that evidence without consulting previous output.
 
-Clean release jobs validate the current catalog without downloading an earlier
-JP export. Empty playable JP catalogs fail even on the first run. Raw caches
-are excluded from release assets. After publication,
+`cli._parse_servants` stages refreshed lore, raw rows, regional exports and
+generated servant JSON and protobuf under `--output-dir`. All requested
+regions must finish validation and serialization before promotion. Each
+replacement is atomic; a failed replacement rolls back earlier ones. Process
+termination during promotion can still leave a mixed set of files. Mystic
+codes, craft essences and translations are generated separately.
+
+Empty playable JP catalogs fail even on the first run. Raw caches are
+excluded from release assets. After publication,
 record the first tag with field 6 for Preview, verify the four assets and
 decode `servant_data.pb` with both schemas. Match the `Costume` message
 while retaining each repository's own `common.proto` import path.
