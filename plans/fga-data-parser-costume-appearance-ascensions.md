@@ -1,6 +1,6 @@
 # Export costume appearance ascensions for every servant
 
-- **Status:** Implemented and verified locally, including the `build_servants` check. Release and Preview handoff pending.
+- **Status:** Review fixes implemented and verified locally. See sections 8–9 for the current schema, release behavior and results. Release and Preview handoff pending.
 - **Repository:** [ArthurKun21/fga-data-parser](https://github.com/ArthurKun21/fga-data-parser), inspected at `6e79f6b4b`.
 - **Consumer:** [FGA Preview costume selection plan](servant-costume-ascension-restrictions.md).
 - **Release target:** `ArthurKun21/fga-data`, using the existing `servant_data.pb` asset.
@@ -259,3 +259,118 @@ any region's output, including when JP comes last in `--regions`.
 - `uv run pytest -q`: **271 passed**. Ruff lint and formatting checks passed.
   No release was triggered. The first published tag and released-asset
   verification in section 6.3 remain pending a reviewed release.
+
+## 8. Review fixes and schema cleanup (2026-12-24)
+
+**Status: implemented.** The pre-implementation plan below was written against
+`412abdd`. This section
+supersedes the earlier instructions to preserve `Costume` fields 3–5 and
+download or compare a published baseline in CI. Sections 1–7 describe the
+original implementation and its verification. FGA Preview integration is
+still in progress and will be updated separately.
+
+1. **Retire redundant costume fields.** Reserve both numbers `3, 4, 5` and
+   names `ascensions`, `skill_ids`, `np_ids` from `8bcfe09`. Keep
+   `battle_chara_id = 1`, `costume_id = 2`, `appearance_ascensions = 6`.
+   Remove the kit-equivalence calculation and reverse lists from the parser,
+   JSON model and protobuf converter. Resolve skills and NPs in servant order
+   through each entry's `ascensions` and `costumes`. Preserve raw gates,
+   transforms and alternate forms. Coordinate the consumer change before
+   release: older readers see empty retired lists, and the JSON keys disappear.
+2. **Migrate local baselines.** Allow a whole export predating `costumes`
+   (e.g. `20261211.1`) or predating field 6 (`20261213.1`). Ignore retired
+   fields. Reject mixed schemas, malformed records, duplicate IDs and invalid
+   lists. Compare verified JP appearances before writing any region, including
+   under `--force`. Keep non-JP-only runs independent of the local JP output.
+3. **Protect the caches.** Stage lore, grouped and individual raw inputs on
+   the output filesystem. Promote only after acquisition, validation and the
+   requested JP build and comparison succeed. Recover the previous files on
+   a promotion failure. Refresh existing individual caches from successful
+   group responses. Exercise offline recovery after rejection and group loss.
+4. **Validate the catalog and joins.** Reject empty playable JP catalogs,
+   duplicate owners and invalid lore shapes with contextual diagnostics.
+   Match each `profile.costume` key to its `battleCharaId`, check registrations
+   and share the minimum costume ID. Keep strict enum handling.
+5. **Use actual face assets.** Intersect appearance evidence with regional
+   face keys. Warn and keep the costume with `[]` when no keys match. Preserve
+   the four-stage fallback for skill and NP availability.
+6. **Simplify the release workflow.** Relative to `master`, keep only the
+   raw costume cache glob and v2 cache key. Remove the published JP download,
+   blob output, verification step and associated workflow test. Clean CI runs
+   validate the current catalog independently. Keep triggers and assets intact.
+7. **Verify and document.** Update offline regression tests, parser docs and
+   Preview handoff. Regenerate bindings; run formatting, lint and the full
+   suite. Compare five regional exports on identical inputs, reconstruct old
+   kit lists, check both protobuf schemas, exercise a failed refresh and
+   offline replay, and verify translation stability using scratch outputs.
+   Record results and new findings below. Do not publish a release.
+
+## 9. Review fix results and findings (2026-12-24)
+
+All seven review findings were addressed in the parser. The release workflow
+diff against `master` (`6e79f6b`) contains only `raw_costumes_jp_v1_*.json`
+and the `data-nice-v2` key. A clean release validates current inputs without
+historical comparison. JP builds with a local `servant_data.json` still compare
+verified appearances before writing outputs, even with JP last or `--force`.
+
+### Catalog and schema verification
+
+Ran `master`, the pre-fix branch (`412abdd`) and the revised parser on the
+same Atlas snapshot in scratch directories. Compared all five servant JSON
+exports and reconstructed the old skill and NP ID lists by filtering each
+servant's entries in order using `battle_chara_id in entry.costumes`.
+
+| Region | Servants | Costume assets | Classified | Owners with matches | Kit mismatches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| JP | 481 | 157 | 71 | 56 | 0 |
+| CN | 451 | 138 | 56 | 42 | 0 |
+| TW | 429 | 127 | 50 | 38 | 0 |
+| KR | 432 | 125 | 50 | 38 | 0 |
+| NA | 424 | 120 | 47 | 37 | 0 |
+
+- All **667** regional costume records retained the same appearance values as
+  `412abdd`. Every key had a matching face. All other servant fields agreed
+  after accounting for the three retired fields and the addition of field 6
+  relative to `master`. Mystic codes and craft essences were byte-identical.
+- JP matched the section 5 fixture by asset and evidence: 26/32/8 direct
+  bases, one reference, four title-only matches and 14 consistent explicit
+  suffixes. Of 86 unclassified assets, 85 had registrations; Hyde's `600740`
+  remained unregistered. These are snapshot results, not runtime thresholds.
+- `Costume` now emits only `battle_chara_id` (1), `costume_id` (2) and
+  `appearance_ascensions` (6). The pre-fix JP protobuf was 1,762,765 bytes;
+  the revised file was 1,759,363 bytes. Discarding retired fields from the
+  pre-fix data using the new descriptor reproduced the new bytes exactly.
+  New readers decoded the old `master` file with empty field 6. The `master`
+  reader decoded all 481 servants and 157 costumes from the new file with
+  empty fields 3–5. JSON and protobuf matched for every costume.
+- The old generated kit lists were fully reproducible. The retired kit
+  equivalence field (3) conveyed a separate grouping that the parser no
+  longer calculates. In particular, Mélusine's `304830` and `304840` share
+  skills but still export `[1]` and `[2]` respectively.
+- `fgo-translate` produced identical JSON, protobuf and scratch overwrite
+  tables before and after the fixes, covering 11,567 keys.
+
+### Migration, cache recovery and checks
+
+- A live forced JP run upgraded the actual `20261211.1` JSON (479 servants,
+  no `costumes`). All six JP outputs matched the five-region build. The raw
+  cache comprised 15 groups and two individual fallbacks. A separate run
+  upgraded `master` JSON with costumes predating field 6.
+- Replayed captured inputs with a deliberate change to servant `100100`,
+  asset `100130`, `[2] → [1]`. The forced build exited 1 and preserved all
+  53 scratch files. A network-disabled repeat succeeded with identical hashes.
+  A successful forced replay and subsequent offline run also matched.
+- Offline tests cover partial migrations, malformed owners and registrations,
+  empty playable catalogs, rejected enum changes, missing face keys, recovery
+  from a mid-promotion error and reuse of an updated individual cache after
+  removing its group. Promotion uses per-file atomic replacement with rollback
+  on exceptions; it does not provide crash recovery across process termination.
+- `uv sync --locked`, protobuf generation, `uv run ruff format .`,
+  `uv run ruff check .`, `uv run ruff format --check .`, `uv run pytest -q`
+  (**310 passed**) and `git diff --check master` passed.
+
+**Pending handoff:** The [Preview plan](servant-costume-ascension-restrictions.md)
+now describes the reserved fields and entry-based kit lookup. Verify the WIP
+app uses that lookup before publishing. No app code was changed or tested here,
+and no release was triggered. Supply Preview with the first field-6 release
+tag and verify the released assets as described in section 6.3.
