@@ -40,6 +40,12 @@ as `raw_costumes_jp_v1_*.json` in `--output-dir`. A warm run works offline;
 `--force` refreshes these inputs together with lore. Even `--regions NA`
 uses JP evidence once, while retaining NA faces, skills and NPs.
 
+The parser stages refreshed lore and raw rows under `--output-dir`. It checks
+the playable catalog, validates `profile.costume` keys against `battleCharaId`
+and, when JP is requested, builds and checks JP servants before promoting the
+files. A fresh grouped response updates any individual cache for the owner.
+Each replacement is atomic and a failed replacement rolls back earlier ones.
+
 Acquisition failures, missing registered rows, broken or cyclic references,
 invalid bases and contradictory titles stop generation. Check the owner,
 costume and asset in the diagnostic against JP lore and raw rows. Refresh
@@ -130,10 +136,10 @@ each stage changes:
   gates; `condNum` 0–4 is an ascension, 11+ a costume id) and the resolved
   `ascensions` / `costumes` the entry is usable in. A gated kit replaces the
   base kit in its slot from its ascension on, or in its costume.
-- `Servant.costumes` carries, per costume, its asset key, its Atlas costume id
-  (the link lives only in the lore export), the ascensions it shares its kit
-  with, and the skill and NP ids usable in it. `appearance_ascensions`
-  independently lists matching face keys in ascending order. JSON always
+- `Servant.costumes` carries the asset key, Atlas costume id and
+  `appearance_ascensions` for each costume. The list contains matching face
+  keys in ascending order. Missing face assets give an empty list even where
+  skill and NP resolution falls back to all four stages. JSON always
   includes the list, even when empty. Old readers ignore protobuf field 6;
   old data decodes with `[]`. Use the first reviewed release tag with this
   field to distinguish a legacy cache from an unclassified costume.
@@ -281,13 +287,14 @@ run on both exports.
   can be usable in the *lower* ascensions only (U-Olga Marie), and they are
   shared by `NoblePhantasm` because the same gates swap NPs (Melusine's dragon
   NP is Buster where the base one is Arts).
-- **`Servant.costumes` is the costume-side view** of
-  `Skill`/`NoblePhantasm.costumes`: a `Costume` message per `faces.costume` key
-  holding the asset key, the Atlas costume id, the ascensions the costume
-  shares its kit with, and the ids of the skills/NPs usable in it. The id lists
-  are named `skill_ids` / `np_ids` to tell them from the message-typed
-  `Servant.skills` / `nps`; `costume_id` is a plain `int32` whose 0 means "no
-  costume in the lore export", like the unset side of `SkillLocked`.
+- **`Servant.costumes`** contains one `Costume` per `faces.costume` key.
+  `battle_chara_id` (1) is that key, `costume_id` (2) is the Atlas ID or
+  zero for an unregistered asset, and `appearance_ascensions` (6) describes
+  the look. Fields 3–5 and their names `ascensions`, `skill_ids`, `np_ids`
+  are reserved. Old protobuf readers see empty lists for them in new data;
+  the JSON keys are gone. Select skills and NPs in servant order by testing
+  membership of the asset key in each entry's `costumes` list. The old
+  grouping by equivalent gated kits is no longer exported.
 - **NPs carry Atlas' resolved `detail`** (level-dependent values already
   filled in; the raw `unmodifiedDetail` keeps the `[{0}]` placeholders and is
   not emitted), mirroring the skill field.
@@ -338,21 +345,21 @@ run on both exports.
 - **Command codes / other entity types** ( Atlas also exports
   `nice_command_code.json`) would follow the same pattern if needed.
 
-## Release review
+## Local comparison and release review
 
 For JP, the CLI reads the existing `servant_data.json` in `--output-dir`
 before parsing. `build_servants` validates the new associations and compares
 them by owner and asset before any region's output is written. First runs,
-wholly legacy exports and additions are allowed. Invalid or partially migrated
-data, changes and losses stop generation. Review the logged owner and asset
-IDs against Atlas. To inspect a fresh export separately, use an empty scratch
-directory. `--force` preserves the comparison. Non-JP runs skip it.
+exports entirely predating `costumes` or `appearance_ascensions`, and additions
+are allowed. Mixed schemas, invalid lists, duplicate owners or assets, changes
+and losses stop generation. `--force` preserves the comparison. Non-JP runs
+skip it. For a legitimate change, generate a fresh export in an empty scratch
+directory, verify the logged owner and asset against Atlas, and adopt the
+reviewed output directory with its matching caches.
 
-The release job fetches the published JP JSON from `ArthurKun21/fga-data`
-before running the parser. A failed download or comparison blocks publication.
-`data-update` checks that the Git blob still matches the baseline before
-downloading the replacement JSON. If it changed, rerun the release against
-the new baseline. Raw caches are excluded from release assets. After publication,
+Clean release jobs validate the current catalog without downloading an earlier
+JP export. Empty playable JP catalogs fail even on the first run. Raw caches
+are excluded from release assets. After publication,
 record the first tag with field 6 for Preview, verify the four assets and
 decode `servant_data.pb` with both schemas. Match the `Costume` message
 while retaining each repository's own `common.proto` import path.
