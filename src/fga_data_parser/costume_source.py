@@ -9,8 +9,8 @@ from typing import Any
 
 import httpx
 
-from .costume import Appearances, resolve_appearances
-from .pipeline import PLAYABLE_TYPES
+from .costume import COSTUME_ID_MIN, Appearances, resolve_appearances
+from .pipeline import playable_servants, servant_faces
 from .utils import download_data, read_data, write_data
 
 logger = logging.getLogger(__name__)
@@ -57,7 +57,7 @@ def _bases(record: Record, owner: int, assets: dict[int, int]) -> dict[int, int 
         if not isinstance(row, dict):
             raise ValueError(f"Servant {owner}: invalid costume row")
         cid = row.get("id")
-        if type(cid) is not int or cid < 11:
+        if type(cid) is not int or cid < COSTUME_ID_MIN:
             raise ValueError(f"Servant {owner}: invalid costume id {cid!r}")
         context = f"Servant {owner}, costume {cid}, asset {assets.get(cid)}"
         if type(row.get("svtId")) is not int or row["svtId"] != owner or cid in bases:
@@ -93,40 +93,35 @@ def _batch(records: list[Record], expected: set[int]) -> dict[int, Record]:
 
 
 def load_appearances(
-    directory: Path, lore: list[Record], ids: dict[int, dict[int, int]], *, force: bool
+    directory: Path,
+    lore: list[Record],
+    ids: dict[int, dict[int, int]],
+    *,
+    staging: Path,
+    force: bool,
 ) -> Appearances:
+    """Read existing inputs from directory and stage refreshed inputs alongside JP lore."""
     groups = defaultdict(set)
     titles = {}
-    for raw in lore:
-        kind = raw.get("type")
-        if kind not in PLAYABLE_TYPES:
-            continue
+    for raw in playable_servants(lore, region="JP"):
         owner = raw["id"]
-        if owner not in ids and not raw.get("extraAssets", {}).get("faces", {}).get("costume"):
+        faces = servant_faces(raw)
+        if owner not in ids and not faces.get("costume"):
             continue
         cls = raw.get("className")
-        if (
-            type(owner) is not int
-            or owner <= 0
-            or not isinstance(cls, str)
-            or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", cls)
-        ):
-            raise ValueError(f"Invalid servant id or class: {owner!r}, {cls!r}")
-        if owner in titles:
-            raise ValueError(f"Servant {owner}: duplicate costume owner")
-        groups[kind, cls].add(owner)
-        costumes = (raw.get("profile") or {}).get("costume") or {}
+        if not isinstance(cls, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", cls):
+            raise ValueError(f"Servant {owner}: invalid class {cls!r}")
+        groups[raw["type"], cls].add(owner)
+        costumes = raw.get("profile", {}).get("costume", {})
         titles[owner] = {c["id"]: c.get("name", "") for c in costumes.values()}
 
     result: Appearances = {}
-    # Keep only the small costume rows until every group has passed validation.
-    # A late failure must leave the previous lore and its raw inputs in sync.
-    pending: dict[Path, Record | list[Record]] = {}
     for (kind, cls), expected in sorted(groups.items()):
         path = directory / f"{_PREFIX}{kind}_{cls}.json"
         singles = {i: directory / f"{_PREFIX}svt_{i}.json" for i in expected}
-        cached = not force and path.exists()
-        if cached:
+        cached_group = not force and path.exists()
+        update_group = not cached_group
+        if cached_group:
             records = _batch(read_data(path), expected)
         elif not force and all(p.exists() for p in singles.values()):
             records = {}
@@ -140,27 +135,26 @@ def load_appearances(
 
         for owner in sorted(expected):
             assets = ids.get(owner, {})
+            single = singles[owner]
             record = records.get(owner)
             bases = _bases(record, owner, assets) if record else {}
             if not record or assets.keys() - bases.keys():
-                single = singles[owner]
                 reuse = not force and single.exists()
                 if reuse:
                     record = read_data(single)
                     bases = _bases(record, owner, assets)
-                if not reuse or assets.keys() - bases.keys():
+                update_single = not reuse or not assets.keys() <= bases.keys()
+                if update_single:
                     record = _fetch(directory, f"{_URL}/{owner}")
                     bases = _bases(record, owner, assets)
-                    record = _compact(record)
-                    pending[single] = record
-                cached = False
-            records[owner] = record
+                update_group = True
+            else:
+                # An offline fallback must agree with the latest successful search.
+                update_single = not cached_group and single.exists()
             result.update(resolve_appearances(owner, assets, titles[owner], bases))
-        if not cached:
-            pending[path] = [_compact(records[i]) for i in sorted(expected)]
-    with TemporaryDirectory(dir=directory) as tmp:
-        for target, data in pending.items():
-            write_data(Path(tmp) / target.name, data)
-        for target in pending:
-            (Path(tmp) / target.name).replace(target)
+            records[owner] = _compact(record)
+            if update_single:
+                write_data(staging / single.name, records[owner])
+        if update_group:
+            write_data(staging / path.name, [records[i] for i in sorted(expected)])
     return result

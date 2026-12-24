@@ -2,7 +2,6 @@ import argparse
 import logging
 from collections.abc import Callable
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any
 
 from rich.logging import RichHandler
@@ -17,7 +16,7 @@ from .pipeline import (
     build_servants,
 )
 from .servant import Servant
-from .utils import download_data, read_data, write_bytes, write_data
+from .utils import download_data, read_data, staged_cache, write_bytes, write_data
 
 logger = logging.getLogger(__name__)
 
@@ -110,29 +109,28 @@ def _load_lore(
     if with_servants and baseline.exists():
         previous = previous_appearance_map(read_data(baseline))
     lore_file = output_dir / "nice_servant_lore.json"
-    # Keep the previous lore usable if the matching raw inputs fail validation.
-    with TemporaryDirectory(dir=output_dir) as tmp:
-        source = Path(tmp) / lore_file.name if force or not lore_file.exists() else lore_file
+    with staged_cache(output_dir) as staging:
+        source = staging / lore_file.name if force or not lore_file.exists() else lore_file
         download_data(source, SERVANT_LORE_URL, force=force)
         raw_servants = read_data(source)
         if not isinstance(raw_servants, list) or not raw_servants:
             raise ValueError("Expected a nonempty JP servant lore list")
         costume_ids = build_costume_ids(raw_servants)
-        appearances = load_appearances(output_dir, raw_servants, costume_ids, force=force)
-        if source != lore_file:
-            source.replace(lore_file)
-    if not with_servants:
-        return None, costume_ids, appearances
-    for raw_servant in raw_servants:
-        # Voice lines are most of the profile; nothing reads them past this point.
-        raw_servant.pop("profile", None)
-    servants = build_servants(
-        raw_servants,
-        region="JP",
-        costume_ids=costume_ids,
-        appearances=appearances,
-        previous_appearances=previous,
-    )
+        appearances = load_appearances(
+            output_dir, raw_servants, costume_ids, staging=staging, force=force
+        )
+        servants = None
+        if with_servants:
+            for raw_servant in raw_servants:
+                # Voice lines are most of the profile; nothing reads them past this point.
+                raw_servant.pop("profile", None)
+            servants = build_servants(
+                raw_servants,
+                region="JP",
+                costume_ids=costume_ids,
+                appearances=appearances,
+                previous_appearances=previous,
+            )
     return servants, costume_ids, appearances
 
 

@@ -6,7 +6,27 @@ import httpx
 import pytest
 from pydantic import BaseModel
 
-from fga_data_parser.utils import download_data, read_data, write_data
+from fga_data_parser.utils import download_data, read_data, staged_cache, write_data
+
+
+def test_failed_cache_promotion_restores_replacements_and_removes_additions(tmp_path, monkeypatch):
+    (tmp_path / "a").write_bytes(b"old")
+    (tmp_path / "c").write_bytes(b"unchanged")
+    replace = Path.replace
+
+    def fail_last(source, target):
+        if target == tmp_path / "c":
+            assert (tmp_path / "a").read_bytes() == b"new"
+            assert (tmp_path / "b").exists()
+            raise OSError("replacement failed")
+        return replace(source, target)
+
+    monkeypatch.setattr(Path, "replace", fail_last)
+    with pytest.raises(OSError, match="replacement failed"), staged_cache(tmp_path) as staging:
+        for name in ("a", "b", "c"):
+            (staging / name).write_bytes(b"new")
+
+    assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == {"a": b"old", "c": b"unchanged"}
 
 
 class FakeResponse:

@@ -23,6 +23,42 @@ def test_previous_appearance_requires_consistent_schema():
         previous_appearance_map([{"id": 304800, "costumes": [current, current]}])
 
 
+def test_previous_appearance_allows_both_legacy_formats():
+    assert previous_appearance_map([{"id": 1}, {"id": 2}]) == {}
+    retired = {
+        "battle_chara_id": 304830,
+        "costume_id": 11,
+        "ascensions": [1, 2],
+        "skill_ids": [888550],
+        "np_ids": [304801],
+    }
+    servants = [{"id": 304800, "costumes": [retired]}]
+    assert previous_appearance_map(servants) == {}
+    retired["appearance_ascensions"] = [1]
+    assert previous_appearance_map(servants) == {(304800, 304830): [1]}
+
+
+@pytest.mark.parametrize(
+    "servants",
+    [
+        [],
+        [None],
+        [{}],
+        [{"id": True}],
+        [{"id": 0}],
+        [{"id": 1}, {"id": 1}],
+        [{"id": 1, "costumes": []}, {"id": 1, "costumes": []}],
+        [{"id": 1}, {"id": 2, "costumes": []}],
+        [{"id": 1, "costumes": []}, {"id": 2}],
+        [{"id": 1, "costumes": None}],
+        [{"id": 1, "costumes": [None]}],
+    ],
+)
+def test_invalid_baseline_even_when_no_appearances(servants):
+    with pytest.raises(ValueError, match=r"servant_data\.json"):
+        previous_appearance_map(servants)
+
+
 @pytest.mark.parametrize(
     ("owner", "cid", "asset", "base", "title", "expected"),
     [
@@ -66,9 +102,20 @@ def test_cycles_and_contradictions():
 
 @pytest.mark.parametrize(("cid", "asset"), [(11, 222), (12, 111)])
 def test_conflicting_lore(cid, asset):
-    costumes = {
-        "a": {"id": 11, "battleCharaId": 111},
-        "b": {"id": cid, "battleCharaId": asset},
-    }
+    first = {"111": {"id": 11, "battleCharaId": 111}}
+    second = {str(asset): {"id": cid, "battleCharaId": asset}}
     with pytest.raises(ValueError, match="duplicate registration"):
-        build_costume_ids([{"id": 1, "profile": {"costume": costumes}}])
+        build_costume_ids([{"id": 1, "profile": {"costume": c}} for c in (first, second)])
+
+
+@pytest.mark.parametrize("key", ["304840", "unknown"])
+def test_lore_asset_key_must_match_registration(key):
+    costumes = {key: {"id": 11, "battleCharaId": 304830}}
+    with pytest.raises(ValueError, match=f"Servant 304800, costume 11, asset 304830: .*{key}"):
+        build_costume_ids([{"id": 304800, "profile": {"costume": costumes}}])
+
+
+@pytest.mark.parametrize("profile", [None, [], {"costume": None}, {"costume": {"123": None}}])
+def test_invalid_lore_profile(profile):
+    with pytest.raises(ValueError, match="Servant 1"):
+        build_costume_ids([{"id": 1, "profile": profile}])

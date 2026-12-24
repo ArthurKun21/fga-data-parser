@@ -1,7 +1,10 @@
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
+from shutil import copy2
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import httpx
@@ -13,6 +16,29 @@ logger = logging.getLogger(__name__)
 RETRY_ATTEMPTS = 3
 RETRY_DELAY_SECONDS = 1
 HTTP_TIMEOUT = httpx.Timeout(30.0)
+
+
+@contextmanager
+def staged_cache(directory: Path) -> Iterator[Path]:
+    """Promote a set of validated cache files together, rolling back failed replacements."""
+    with TemporaryDirectory(dir=directory) as tmp:
+        staging = Path(tmp) / "new"
+        staging.mkdir()
+        yield staging
+
+        with ExitStack() as rollback:
+            for source in sorted(staging.iterdir()):
+                target = directory / source.name
+                if target.exists():
+                    # Keep the old file readable until the atomic replacement.
+                    backup = Path(tmp) / target.name
+                    copy2(target, backup)
+                    source.replace(target)
+                    rollback.callback(backup.replace, target)
+                else:
+                    source.replace(target)
+                    rollback.callback(target.unlink, missing_ok=True)
+            rollback.pop_all()
 
 
 def download_data(

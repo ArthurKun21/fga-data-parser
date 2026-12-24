@@ -2,7 +2,7 @@ import logging
 from collections import defaultdict
 from typing import Any
 
-from .costume import AppearanceMap, Appearances, appearance_changes, appearance_map
+from .costume import COSTUME_ID_MIN, AppearanceMap, Appearances, appearance_changes, appearance_map
 from .craft_essence import CraftEssence, CraftEssenceAssets, CraftEssenceSkill
 from .enums import CardType, CraftEssenceFlag, NoblePhantasmTarget, ServantFlag
 from .mystic_code import Assets, MysticCode
@@ -26,8 +26,6 @@ PLAYABLE_TYPES = {"normal", "heroine"}
 # stages (0-4 ascension, 11+ costume). Other cond types (questClear, svtLimit,
 # ...) are deliberately not captured.
 EQUIP_WITH_TARGET_COSTUME = "equipWithTargetCostume"
-# Costumes are stage limitCounts from here on; 0-4 are the ascensions.
-COSTUME_ID_MIN = 11
 
 # Highest internal limitCount of each ascension (the inverse of
 # skill.LIMIT_COUNT_ASCENSION). A skill unlocks, and a gate applies, in every
@@ -39,6 +37,27 @@ ASCENSION_MAX_LIMIT_COUNT = {1: 0, 2: 2, 3: 3, 4: 4}
 # way. A gate of 0-2 has never been seen and 5-10 is neither an ascension nor
 # a costume id; both are resolved by the rule but flagged (see _resolve_stages).
 KNOWN_ASCENSION_GATES = {3, 4}
+
+
+def playable_servants(raw_servants: list[dict[str, Any]], *, region: str) -> list[dict[str, Any]]:
+    """Validate the owner IDs shared by the lore join and stage resolution."""
+    playable = []
+    seen: set[int] = set()
+    for index, raw in enumerate(raw_servants):
+        if not isinstance(raw, dict) or not isinstance(raw.get("type"), str):
+            raise ValueError(f"{region} servant at index {index}: invalid record or type")
+        if raw["type"] not in PLAYABLE_TYPES:
+            continue
+        owner = raw.get("id")
+        if type(owner) is not int or owner <= 0 or owner in seen:
+            raise ValueError(
+                f"{region} servant at index {index}: invalid or duplicate id {owner!r}"
+            )
+        seen.add(owner)
+        playable.append(raw)
+    if region == "JP" and not playable:
+        raise ValueError("JP export contains no playable servants")
+    return playable
 
 
 def build_servants(
@@ -59,7 +78,7 @@ def build_servants(
     build_costume_ids); without it only ascensions can be resolved.
     previous_appearances: verified associations from the previous JP export.
     """
-    playable = [raw for raw in raw_servants if raw.get("type") in PLAYABLE_TYPES]
+    playable = playable_servants(raw_servants, region=region)
     playable.sort(key=lambda raw: raw.get("collectionNo", 0))
 
     servant_list: list[Servant] = []
@@ -85,8 +104,10 @@ def build_servants(
         nps = _build_nps(raw.get("noblePhantasms", []))
         raw_skills = _live_entries(raw.get("skills", []))
         skills = _parse_skills(raw_skills)
-        servant_id = raw.get("id", 0)
-        ascensions, costumes = _servant_stages(raw, costume_ids or {})
+        servant_id = raw["id"]
+        face_ascensions, costumes = _servant_stages(raw, costume_ids or {})
+        # Unreleased forms can have a kit before they have any face assets.
+        ascensions = face_ascensions or list(ASCENSION_MAX_LIMIT_COUNT)
         # Noble Phantasms carry no unlock threshold; skills unlock at their
         # condLimitCount.
         _resolve_stages(nps, servant_id=servant_id, ascensions=ascensions, costumes=costumes)
@@ -115,7 +136,7 @@ def build_servants(
             skills=skills,
             append_passives=_build_append_passives(raw.get("appendPassive", [])),
             costumes=_build_costumes(
-                ascensions, costumes, skills, nps, servant_id, region, appearances or {}
+                face_ascensions, costumes, servant_id, region, appearances or {}
             ),
         )
         servant_list.append(servant)
@@ -160,7 +181,7 @@ def _check_appearances(servants: list[Servant], previous: AppearanceMap | None) 
         )
         failed |= bool(before)
     if failed:
-        raise ValueError("Review lost or changed costume associations before publication")
+        raise ValueError("Review lost or changed costume associations in the local JP export")
 
 
 def build_mystic_codes(raw_mystic_codes: list[dict[str, Any]]) -> list[MysticCode]:
@@ -219,10 +240,17 @@ def build_costume_ids(lore_servants: list[dict[str, Any]]) -> dict[int, dict[int
     gated by to the battleCharaId its costume assets are keyed by.
     """
     costume_ids: dict[int, dict[int, int]] = {}
-    for raw in lore_servants:
-        profile = raw.get("profile") or {}
-        for costume in (profile.get("costume") or {}).values():
-            owner, cid, asset = raw.get("id"), costume.get("id"), costume.get("battleCharaId")
+    for index, raw in enumerate(lore_servants):
+        if not isinstance(raw, dict):
+            raise ValueError(f"Invalid JP lore servant at index {index}")
+        owner = raw.get("id")
+        profile = raw.get("profile", {})
+        if not isinstance(profile, dict) or not isinstance(profile.get("costume", {}), dict):
+            raise ValueError(f"Servant {owner}: invalid profile or profile.costume mapping")
+        for key, costume in profile.get("costume", {}).items():
+            if not isinstance(costume, dict):
+                raise ValueError(f"Servant {owner}, asset {key}: invalid costume registration")
+            cid, asset = costume.get("id"), costume.get("battleCharaId")
             context = f"Servant {owner}, costume {cid}, asset {asset}"
             if (
                 type(owner) is not int
@@ -233,6 +261,10 @@ def build_costume_ids(lore_servants: list[dict[str, Any]]) -> dict[int, dict[int
                 or asset <= 0
             ):
                 raise ValueError(f"{context}: invalid registration")
+            if key != str(asset):
+                raise ValueError(
+                    f"{context}: profile.costume key {key!r} disagrees with battleCharaId"
+                )
             costumes = costume_ids.setdefault(owner, {})
             if cid in costumes or asset in costumes.values():
                 raise ValueError(f"{context}: duplicate registration")
@@ -406,21 +438,28 @@ def _equip_costume_locks(
     return [locks[limit_count] for limit_count in sorted(locks)]
 
 
+def servant_faces(raw_servant: dict[str, Any]) -> dict[str, Any]:
+    assets = raw_servant.get("extraAssets", {})
+    faces = assets.get("faces", {}) if isinstance(assets, dict) else None
+    if not isinstance(faces, dict) or any(
+        not isinstance(faces.get(group, {}), dict) for group in ("costume", "ascension")
+    ):
+        raise ValueError(f"Servant {raw_servant.get('id')}: invalid extraAssets.faces")
+    return faces
+
+
 def _servant_stages(
     raw_servant: dict[str, Any], costume_ids: dict[int, dict[int, int]]
 ) -> tuple[list[int], dict[int, int | None]]:
     """Collect the stages a servant's skills and NPs are resolved against.
 
-    Ascensions are the keys of its face assets (every ascension when it has
-    none, e.g. unreleased servants). Costumes are keyed by costume asset key
+    Ascensions are the keys of its face assets. Costumes are keyed by costume asset key
     (battleCharaId), holding the costume id its skill gates refer to. The id
     comes from the lore export and is None for assets it lists no costume for,
     e.g. an alternate form sharing its base servant's costume (Hyde 600710).
     """
-    faces = raw_servant.get("extraAssets", {}).get("faces", {})
+    faces = servant_faces(raw_servant)
     ascensions = sorted(int(key) for key in faces.get("ascension", {}) if int(key) > 0)
-    if not ascensions:
-        ascensions = list(ASCENSION_MAX_LIMIT_COUNT)
 
     costume_by_asset = {
         battle_chara_id: costume_id
@@ -545,74 +584,31 @@ def _resolve_stages(
 
 
 def _build_costumes(
-    ascensions: list[int],
+    face_ascensions: list[int],
     costumes: dict[int, int | None],
-    skills: list[Skill],
-    nps: list[NoblePhantasm],
     servant_id: int,
     region: str,
     appearances: Appearances,
 ) -> list[Costume]:
-    """Describe each costume of a servant, in costume asset key order.
-
-    A costume shares its form with every ascension in which the same gated
-    skills and NPs are usable. Only gates count - unlock thresholds are ignored,
-    as they are for costumes. Without an ascension gate the kit does not depend
-    on the ascension, so every costume stays untied.
-
-    Runs after _resolve_stages: the kit lists read the resolved costumes.
-    """
-    gates = {entry.id: _split_gates(entry.locked) for entry in [*skills, *nps] if entry.locked}
-
-    tied: dict[int, list[int]] = {}
-    if any(ascension_gates for ascension_gates, _ in gates.values()):
-        by_ascension = {
-            ascension: {
-                entry_id
-                for entry_id, (ascension_gates, _) in gates.items()
-                if _gated_ascensions([ascension], ascension_gates)
-            }
-            for ascension in ascensions
-        }
-        for asset_key, costume_id in costumes.items():
-            costume_form = {
-                entry_id
-                for entry_id, (_, costume_gates) in gates.items()
-                if costume_id in costume_gates
-            }
-            tied[asset_key] = [
-                ascension
-                for ascension, ascension_form in by_ascension.items()
-                if ascension_form == costume_form
-            ]
-
-    def compatible(asset: int) -> list[int]:
+    """Keep each regional costume and restrict JP appearance matches to real faces."""
+    result = []
+    for asset, costume_id in costumes.items():
         match = appearances.get((servant_id, asset))
-        if not match or not match.stages or costumes[asset] is None:
-            return []
-        stages = sorted(set(ascensions).intersection(match.stages))
-        if not stages:
+        evidence = match.stages if match and costume_id is not None else ()
+        stages = sorted(set(face_ascensions).intersection(evidence))
+        if evidence and not stages:
             logger.warning(
                 "%s servant %d, costume %s, asset %d: no face stage matching %s",
                 region,
                 servant_id,
-                costumes[asset],
+                costume_id,
                 asset,
-                match.stages,
+                evidence,
             )
-        return stages
-
-    return [
-        Costume(
-            battle_chara_id=asset_key,
-            appearance_ascensions=compatible(asset_key),
-            costume_id=costume_id or 0,
-            ascensions=tied.get(asset_key, []),
-            skill_ids=[skill.id for skill in skills if asset_key in skill.costumes],
-            np_ids=[np.id for np in nps if asset_key in np.costumes],
+        result.append(
+            Costume(battle_chara_id=asset, costume_id=costume_id or 0, appearance_ascensions=stages)
         )
-        for asset_key, costume_id in costumes.items()
-    ]
+    return result
 
 
 def _transform_target_ids(raw_servant: dict[str, Any]) -> set[int]:

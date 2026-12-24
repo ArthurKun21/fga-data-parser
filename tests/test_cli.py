@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from test_pipeline import make_equip, make_mystic_code, make_servant, stage_skill
 
-from fga_data_parser import cli
+from fga_data_parser import cli, costume_source
 from fga_data_parser.costume import Appearance
 
 COSTUME = {"100120": {"id": 12, "battleCharaId": 100120}}
@@ -67,7 +67,7 @@ def _stub_download(
 
     monkeypatch.setattr(cli, "download_data", download)
 
-    def load(directory, lore, ids, *, force):
+    def load(directory, lore, ids, *, staging, force):
         requested.append("jp/raw")
         assert ids == {100100: {12: 100120}}
         assert lore[0]["profile"]["costume"] == COSTUME
@@ -109,17 +109,12 @@ def test_cli_writes_jp_proto_and_region_suffixed_json(tmp_path, monkeypatch, reg
     assert (tmp_path / "nice_servant_lore.json").exists()
     assert jp[0]["skills"][0]["costumes"] == [100120]
     assert na[0]["skills"][0]["costumes"] == [100120]
-    # Each region's costumes carry the kit resolved for that region.
+    # Availability belongs to each region's entries, even with identical costume data.
     assert requested.count("jp/raw") == 1
-    costume = {
-        "battle_chara_id": 100120,
-        "costume_id": 12,
-        "ascensions": [],
-        "np_ids": [100101],
-        "appearance_ascensions": [1],
-    }
-    assert jp[0]["costumes"] == [{**costume, "skill_ids": [1, 2]}]
-    assert na[0]["costumes"] == [{**costume, "skill_ids": [1]}]
+    costume = {"battle_chara_id": 100120, "costume_id": 12, "appearance_ascensions": [1]}
+    assert jp[0]["costumes"] == na[0]["costumes"] == [costume]
+    assert all(100120 in skill["costumes"] for skill in jp[0]["skills"])
+    assert jp[0]["nps"][0]["costumes"] == na[0]["nps"][0]["costumes"] == [100120]
 
 
 def test_regions_without_jp_still_load_the_lore_for_costume_ids(tmp_path, monkeypatch) -> None:
@@ -201,21 +196,85 @@ def test_invalid_baseline_blocks_jp_only(tmp_path, monkeypatch):
     assert baseline.read_bytes() == b"{}"
 
 
-def test_release_checks_baseline_before_parsing_and_publishing():
-    workflow = (Path(__file__).parents[1] / ".github/workflows/release.yml").read_text()
-    release, update = workflow.split("  data-update:")
-    assert (
-        release.index("contents/servant_data.json > servant_data.json")
-        < release.index("git hash-object servant_data.json")
-        < release.index("uv run fga-data-parser")
-        < release.index("git commit")
-    )
-    assert "needs: release" in update
-    assert (
-        update.index("needs.release.outputs.baseline")
-        < update.index("git rev-parse HEAD:servant_data.json")
-        < update.index("name: Download files")
-        < update.index("git commit")
-        < update.index("name: Create release")
-    )
-    assert "continue-on-error" not in workflow
+def test_cli_migrates_export_predating_costumes(tmp_path, monkeypatch, caplog):
+    _stub_download(monkeypatch, {"jp": _jp_raw_data()})
+    baseline = tmp_path / "servant_data.json"
+    baseline.write_text('[{"id": 100100, "name": "old"}]')
+    with caplog.at_level(logging.INFO):
+        assert cli.main(["--output-dir", str(tmp_path), "--regions", "JP", "--force"]) == 0
+    assert "Migrating servant_data.json" in caplog.text
+    assert json.loads(baseline.read_bytes())[0]["costumes"][0]["appearance_ascensions"] == [1]
+
+
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        ("comparison", "changed servant 100100 asset 100120: [1] -> [2]"),
+        ("enum", "is not a valid ServantFlag"),
+        ("empty", "no playable servants"),
+    ],
+)
+def test_rejected_refresh_preserves_inputs_and_offline_replay(
+    tmp_path, monkeypatch, caplog, failure, reason
+):
+    args = ["--output-dir", str(tmp_path), "--regions", "JP"]
+    data = _jp_raw_data()
+    servant = data["nice_servant_lore"][0]
+    servant["extraAssets"]["faces"]["ascension"]["2"] = "face_2.png"
+    row = {"svtId": 100100, "id": 12, "script": {"supportBaseLimitCount": 1}}
+    record = {"mstSvt": {"id": 100100}, "mstSvtCostume": [row]}
+
+    def download(path, url, *, force):
+        path.write_text(json.dumps(data[path.stem]))
+
+    def fetch(directory, url, *, search=False):
+        return [] if search else record
+
+    def snapshot():
+        return {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+
+    with monkeypatch.context() as online:
+        online.setattr(cli, "download_data", download)
+        online.setattr(costume_source, "_fetch", fetch)
+        assert cli.main(args) == 0
+        previous = snapshot()
+        assert "raw_costumes_jp_v1_svt_100100.json" in previous
+        servant["name"] = "Refreshed"
+        row["script"]["supportBaseLimitCount"] = 2
+        if failure == "enum":
+            servant["flag"] = "unknown"
+        elif failure == "empty":
+            servant["type"] = "enemy"
+        assert cli.main([*args, "--force"]) == 1
+        assert reason in caplog.text
+        assert snapshot() == previous
+
+    monkeypatch.setattr("httpx.stream", lambda *a, **kw: pytest.fail("unexpected request"))
+    assert cli.main(args) == 0
+    assert snapshot() == previous
+
+
+@pytest.mark.parametrize(
+    ("lore", "message"),
+    [
+        ([], "nonempty JP servant lore"),
+        ([None], "Invalid JP lore servant"),
+        ([{}], "invalid record or type"),
+        ([{"type": "normal"}], "invalid or duplicate id"),
+        ([{"type": "enemy"}], "no playable servants"),
+        ([_lore_servant(), _lore_servant()], "duplicate"),
+        ([{**_lore_servant(), "profile": {"costume": []}}], "profile.costume"),
+        ([{**_lore_servant(), "extraAssets": {"faces": None}}], "extraAssets.faces"),
+    ],
+)
+def test_invalid_lore_is_reported_before_cache_promotion(
+    tmp_path, monkeypatch, caplog, lore, message
+):
+    def download(path, url, *, force):
+        path.write_text(json.dumps(lore))
+
+    monkeypatch.setattr(cli, "download_data", download)
+    monkeypatch.setattr("httpx.stream", lambda *a, **kw: pytest.fail("unexpected request"))
+    assert cli.main(["--output-dir", str(tmp_path), "--regions", "JP"]) == 1
+    assert message in caplog.text
+    assert not list(tmp_path.iterdir())

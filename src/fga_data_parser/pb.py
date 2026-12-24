@@ -70,9 +70,6 @@ def _costume_message(costume: Costume) -> servant_pb2.Costume:
     return servant_pb2.Costume(
         battle_chara_id=costume.battle_chara_id,
         costume_id=costume.costume_id,
-        ascensions=costume.ascensions,
-        skill_ids=costume.skill_ids,
-        np_ids=costume.np_ids,
         appearance_ascensions=costume.appearance_ascensions,
     )
 

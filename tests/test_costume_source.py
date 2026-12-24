@@ -5,6 +5,7 @@ import pytest
 
 from fga_data_parser.costume_source import load_appearances
 from fga_data_parser.pipeline import build_costume_ids
+from fga_data_parser.utils import staged_cache
 
 
 def lore(owner, *, kind="normal", cls="saber", registered=True):
@@ -44,7 +45,10 @@ def server(monkeypatch):
 
 
 def load(path, *owners, force=False):
-    return load_appearances(path, list(owners), build_costume_ids(list(owners)), force=force)
+    with staged_cache(path) as staging:
+        return load_appearances(
+            path, list(owners), build_costume_ids(list(owners)), staging=staging, force=force
+        )
 
 
 def test_groups_and_hidden_forms(tmp_path, server):
@@ -98,6 +102,9 @@ def test_direct_fallback_and_individual_cache(tmp_path, server, search):
     assert load(tmp_path, lore(1)) == result
     replies.append((200, [raw(1, {"supportBaseLimitCount": 2})]))
     assert load(tmp_path, lore(1), force=True)[1, 123].stages == (2,)
+    next(tmp_path.glob("*normal_saber.json")).unlink()
+    assert load(tmp_path, lore(1))[1, 123].stages == (2,)
+    assert len(calls) == 3
 
 
 def test_partial_batch_missing_after_retry(tmp_path, server):
