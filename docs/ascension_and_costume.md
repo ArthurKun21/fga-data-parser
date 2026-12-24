@@ -140,12 +140,47 @@ Two consequences run through the whole model:
   names (2 and 3), Mash's rarity, cost, exp type, ATK/HP and class-passive
   overrides (Paladin costumes 17/19/20) and one skill-name override
   (106400). None of it is emitted today.
-- **Not served by the Atlas API:** the raw `mstSvtCostume` table. It is the
-  only source for which ascension *look* a costume reproduces
-  (`script.supportBaseLimitCount` — 1, 2 or 3 on 65 of its 156 JP records;
-  Melusine's costumes 11/12/13 carry 1/2/3), for costume groups
-  (`groupIndex` — Melusine's dragon costume and Mash's Ortinacos and Paladin
-  costumes) and for release flags. `profile.costume` has no `script`.
+- **Raw servant responses** include `mstSvtCostume`, including the script
+  omitted from `profile.costume`. See [Mélusine](https://api.atlasacademy.io/raw/JP/servant/304800)
+  and [Mash](https://api.atlasacademy.io/raw/JP/servant/800100).
+
+### Costume appearance
+
+`Costume.appearance_ascensions` lists compatible face keys. It describes
+appearance only. Skill and NP gates still determine `Costume.ascensions`;
+neither list establishes ownership or progression.
+
+Join JP raw rows to JP lore by `(svtId, id)` and use the registered
+`battleCharaId` on that form. `script.supportBaseLimitCount` values 1 and 2
+already name the first and second appearances. Value 3 covers `[3, 4]`
+because the final portrait uses the third battle appearance. The skill
+limit-count conversion does not apply. A registered ID of 11 or above
+references another costume on the same owner: Mash's 20 → 17 → 3 gives asset
+800210 `[3, 4]` while retaining its own kit.
+
+An absent or null base allows an explicit JP title suffix `（第一再臨）`,
+`（第二再臨）` or `（第三再臨）` to supply the appearance. When both sources
+exist they must agree. Descriptions, unlock text and `groupIndex` are ignored.
+Without evidence the list is empty; Hyde 600710's unregistered face 600740
+also retains costume ID 0. Regional outputs intersect the JP result with
+the form's available ascension stages. An empty intersection logs a warning
+and keeps the costume. Consumers should keep the current ascension for `[]`.
+
+| Servant | Asset | Costume ID | `ascensions` | `appearance_ascensions` |
+| --- | ---: | ---: | --- | --- |
+| Mélusine 304800 | 304830 | 11 | `[1, 2]` | `[1]` |
+| Mélusine 304800 | 304840 | 12 | `[1, 2]` | `[2]` |
+| Mélusine 304800 | 304850 | 13 | `[3, 4]` | `[3, 4]` |
+| U-Olga Marie 4000100 | 4000130 | 11 | `[1, 2]` | `[2]` |
+| Mash 800100 | 800210 | 20 | `[]` | `[3, 4]` |
+| Shiki 102800 | 102850 | 13 | `[]` | `[3, 4]` |
+| Hyde 600710 | 600740 | 0 | `[]` | `[]` |
+
+The initial JP export matched the 2026-12-24 review fixture exactly:
+157 assets on 123 forms, 156 registered, 71 classified on 56 forms.
+Direct bases 1/2/3 accounted for 26/32/8, one used a reference and four
+used the title alone. All 14 explicit titles agreed. The remaining 86
+assets had no verified association. These counts describe that snapshot.
 
 ## How the parser builds it
 
@@ -996,8 +1031,8 @@ and `nps` by it, or read a costume's kit directly.
     NP 800196 and neither skill.
 - **Unlock thresholds.** Laplace never checks `condLimitCount` in battle;
   the parser records it in `ascensions`.
-- **Look ascension.** Neither knows which ascension look a costume
-  reproduces.
+- **Look ascension.** The parser exports verified matches in
+  `Costume.appearance_ascensions`.
 - **After a transform,** Laplace's stats and passives skip the stage
   overwrites; `servant_data` carries no stats at all.
 

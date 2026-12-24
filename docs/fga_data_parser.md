@@ -32,6 +32,19 @@ asset to its costume id for all regions (see docs/ascension_and_costume.md) —
 costume ids are region-independent master data and JP is the superset — so it
 is downloaded once per run and reused everywhere.
 
+`costume_source.py` also requests `/raw/JP/servant/search?type=…&className=…`
+for playable owners with profile or face costumes, including Mash and
+unnumbered forms. Capped or unsupported searches and missing owners or rows
+fall back to `/raw/JP/servant/{svtId}`. The parser caches the relevant rows
+as `raw_costumes_jp_v1_*.json` in `--output-dir`. A warm run works offline;
+`--force` refreshes these inputs together with lore. Even `--regions NA`
+uses JP evidence once, while retaining NA faces, skills and NPs.
+
+Acquisition failures, missing registered rows, broken or cyclic references,
+invalid bases and contradictory titles stop generation. Check the owner,
+costume and asset in the diagnostic against JP lore and raw rows. Refresh
+stale caches with `--force`. See [appearance rules](ascension_and_costume.md#costume-appearance).
+
 ## Atlas data-format knowledge (hard-won, do not re-derive)
 
 ### Noble Phantasm card encoding changed to numeric IDs
@@ -119,7 +132,11 @@ each stage changes:
   base kit in its slot from its ascension on, or in its costume.
 - `Servant.costumes` carries, per costume, its asset key, its Atlas costume id
   (the link lives only in the lore export), the ascensions it shares its kit
-  with, and the skill and NP ids usable in it.
+  with, and the skill and NP ids usable in it. `appearance_ascensions`
+  independently lists matching face keys in ascending order. JSON always
+  includes the list, even when empty. Old readers ignore protobuf field 6;
+  old data decodes with `[]`. Use the first reviewed release tag with this
+  field to distinguish a legacy cache from an unclassified costume.
 - A `transformServant` function records its target id and the ascension it
   lands on (`TransformDetail.ascension`, 0 = kept); a costume is left behind
   unless the ascension is kept. Self-transforms are ascension swaps, other
@@ -195,12 +212,12 @@ API's `app/tasks.py`): the plain file is the lore model serialized with
   the 96.2 MB file, 23.1 MB of it voice lines. The parser reads `costume`
   (41.6 KB) and nothing else from it.
 
-**So JP reads only the lore export.** It has to be downloaded anyway for the
+**JP uses lore for the servant export.** It has to be downloaded anyway for the
 costume ids every region is resolved with, and it carries the servants too, so
 the CLI takes JP's servants from it and never downloads `nice_servant.json`
 for JP (`cli._load_lore`): one download and one parse serve both uses, and
-JP's servants and the costume ids cannot disagree. A cold run downloads,
-parses and caches 96.2 MB of JP servant data instead of 166.2 MB (−42 %). The
+JP's servants and the costume ids cannot disagree. The raw costume queries
+are separate from these exports. The
 other regions keep `nice_servant.{region}.json` — a lore export would only
 add data they do not use.
 
@@ -310,15 +327,24 @@ run on both exports.
 - **Costume names**: `profile.costume` in the lore export also has each
   costume's `name`/`shortName`; emitting them would feed the translation table
   with new strings, so they are left out until FGA needs them.
-- **Costume overwrites and the ascension look**: `ascensionAdd` carries
+- **Costume overwrites**: `ascensionAdd` carries
   per-costume overrides — Mash's Paladin costumes (17/19/20) change rarity,
   cost, ATK/HP and class passives — keyed by the small costume id
   (`Costume.costume_id`), while `individuality`, `voicePrefix` and `attribute`
-  use `battleCharaId`. Which ascension *look* a costume reproduces exists only
-  in the raw `mstSvtCostume.script.supportBaseLimitCount`, which the Atlas API
-  does not serve.
+  use `battleCharaId`.
 - **Servant profile data**: beyond the costume names, the JP lore export
   carries each servant's `cv`, `illustrator`, `stats`, `comments` and voice
   lines under `profile`; none of it is emitted.
 - **Command codes / other entity types** ( Atlas also exports
   `nice_command_code.json`) would follow the same pattern if needed.
+
+## Release review
+
+`data-update` saves the previous JP JSON outside the checkout and runs
+`python3 scripts/check_appearances.py previous.json servant_data.json`
+before committing data. The initial legacy migration and additions are
+allowed. Changes and losses log owner and asset IDs and stop publication
+for review. Raw caches are excluded from release assets. After publication,
+record the first tag with field 6 for Preview, verify the four assets and
+decode `servant_data.pb` with both schemas. Match the `Costume` message
+while retaining each repository's own `common.proto` import path.
