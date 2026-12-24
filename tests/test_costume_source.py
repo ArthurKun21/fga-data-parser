@@ -84,6 +84,19 @@ def test_groups_and_hidden_forms(tmp_path, server):
     assert load(tmp_path, *owners) == result
 
 
+def test_null_script_falls_back_to_title(tmp_path, server):
+    _, replies = server
+    record = raw(1)
+    record["mstSvtCostume"][0]["script"] = None
+    replies.append((200, [record]))
+    owner = lore(1)
+    owner["profile"]["costume"]["123"]["name"] = "衣装（第三再臨）"  # noqa: RUF001
+
+    result = load(tmp_path, owner)
+    assert result[1, 123].stages == (3, 4)
+    assert load(tmp_path, owner) == result
+
+
 @pytest.mark.parametrize(
     "search",
     [

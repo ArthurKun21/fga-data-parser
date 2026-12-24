@@ -62,7 +62,9 @@ def _bases(record: Record, owner: int, assets: dict[int, int]) -> dict[int, int 
         context = f"Servant {owner}, costume {cid}, asset {assets.get(cid)}"
         if type(row.get("svtId")) is not int or row["svtId"] != owner or cid in bases:
             raise ValueError(f"{context}: incorrect svtId or duplicate row")
-        script = row.get("script", {})
+        script = row.get("script")
+        if script is None:
+            script = {}
         if not isinstance(script, dict):
             raise ValueError(f"{context}: invalid script")
         bases[cid] = script.get("supportBaseLimitCount")
