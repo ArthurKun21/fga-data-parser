@@ -22,9 +22,9 @@ JP has 479 servants and 155 costumes on 121 of them; CN has
   the keys every other stage field uses.
 - `Skill` and `NoblePhantasm` say where an entry is usable: `locked` holds
   the raw gates, `ascensions` and `costumes` the resolved stages.
-- `Servant.costumes` lists each costume's asset key, Atlas costume id and
-  `appearance_ascensions`. A costume's appearance can change without changing
-  its skills or NP.
+- `Servant.costumes` lists each costume's asset key, Atlas costume id,
+  `skill_ids` and `np_ids`. `ascensions` records which stages share its
+  gated skills and NPs. `appearance_ascensions` records which faces match.
 - Most servants' kits do not depend on the stage beyond "skill N unlocks at
   ascension N". Only five JP servants carry stage gates in this snapshot.
 - A transform overwrites the stage. Melusine's skill 3 lands on the plain 3rd
@@ -373,14 +373,16 @@ latter 0 in Hyde's case).
   `Skill.costumes`.
 - `costume_id` — the Atlas costume id, as in `SkillLocked.costume` and in the
   `ascensionAdd` maps keyed by it.
+- `ascensions` — the ascensions with the same gated skills and NPs. The
+  comparison ignores skill unlock thresholds because costumes have all
+  unlocks. The list is empty if there are no ascension gates or no match.
+- `skill_ids` and `np_ids` — IDs of entries whose `costumes` include the
+  asset key, in the order they appear on the regional servant.
 - `appearance_ascensions` — the face keys matching this look.
 
-**Migration from the earlier format:** `Costume` reserves `ascensions` (3),
-`skill_ids` (4) and `np_ids` (5). The old `ascensions` described shared gated
-kits. It cannot supply missing appearance data. New JSON omits all three keys.
-Old protobuf readers see empty lists for them, while new readers see an
-empty field 6 on old data. Recover the old skill and NP ID lists by selecting
-entries whose `costumes` contain the asset key, in servant order:
+For example, Mélusine's costumes 304830 and 304840 both have
+`ascensions: [1, 2]`. Their `appearance_ascensions` are `[1]` and `[2]`
+respectively. Always use the appearance field when choosing a face.
 
 | Servant | `battle_chara_id` (`costume_id`) | Matching skill IDs | Matching NP IDs |
 | --- | --- | --- | --- |
@@ -607,6 +609,9 @@ snake_case names):
 | `Servant.costumes` | `Servant.costumes = 12` | the servant has no costumes |
 | `Costume.battle_chara_id` | `Costume.battle_chara_id = 1` | — |
 | `Costume.costume_id` | `Costume.costume_id = 2` | 0 = the lore export lists no costume for the asset |
+| `Costume.ascensions` | `Costume.ascensions = 3` | no ascension gates or no ascension with the same gated kit |
+| `Costume.skill_ids` | `Costume.skill_ids = 4` | no usable skills |
+| `Costume.np_ids` | `Costume.np_ids = 5` | no usable NPs |
 | `Costume.appearance_ascensions` | `Costume.appearance_ascensions = 6` | no verified matching face; keep the selected ascension |
 | `ScriptFunction.transform` | `ScriptFunction.transform = 6` (optional) | the function carries no transform detail |
 | `TransformDetail.target`, `.ascension` | `TransformDetail.target = 1`, `.ascension = 2` | `ascension` 0 = the transform keeps the stage |
@@ -630,8 +635,9 @@ def usable(entries, stage):
 melusine["skills"] = usable(melusine["skills"], 304830)   # -> 886450, 887450, 888550
 ```
 
-For a costume, pass its `battle_chara_id` to `usable()` for both skills and
-NPs. An editor can keep a separate underlying ascension: keep it when
+For a costume, read `skill_ids` and `np_ids` directly or pass its
+`battle_chara_id` to `usable()` to get the full entries. An editor can
+keep a separate underlying ascension: keep it when
 `appearance_ascensions` is empty or includes the current value; otherwise
 select the first compatible key. The effective stage stays the costume key.
 
@@ -1031,9 +1037,8 @@ jq -c '.[] | .id as $id | .costumes[] | select(.appearance_ascensions != [])
   | {servant: $id, battle_chara_id, costume_id, appearance_ascensions}' servant_data.json
 
 # one costume's kit
-jq '.[] | select(.id == 800100)
-  | {skills: [.skills[] | select(.costumes | index(800190)) | .id],
-     nps: [.nps[] | select(.costumes | index(800190)) | .id]}' servant_data.json
+jq '.[] | select(.id == 800100) | .costumes[] | select(.battle_chara_id == 800190)
+  | {ascensions, skill_ids, np_ids}' servant_data.json
 
 # every skill transform and where its skill is usable
 jq -r '.[] | .id as $id | .skills[] | . as $s | .functions[] | select(.transform)

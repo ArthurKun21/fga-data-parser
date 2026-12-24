@@ -136,8 +136,9 @@ each stage changes:
   gates; `condNum` 0–4 is an ascension, 11+ a costume id) and the resolved
   `ascensions` / `costumes` the entry is usable in. A gated kit replaces the
   base kit in its slot from its ascension on, or in its costume.
-- `Servant.costumes` carries the asset key, Atlas costume id and
-  `appearance_ascensions` for each costume. The list contains matching face
+- `Servant.costumes` carries the asset key, Atlas costume id, usable skill
+  and NP IDs, and ascensions sharing the same gated skills and NPs.
+  `appearance_ascensions` separately lists matching face
   keys in ascending order. Missing face assets give an empty list even where
   skill and NP resolution falls back to all four stages. JSON always
   includes the list, even when empty. Old readers ignore protobuf field 6;
@@ -289,12 +290,11 @@ run on both exports.
   NP is Buster where the base one is Arts).
 - **`Servant.costumes`** contains one `Costume` per `faces.costume` key.
   `battle_chara_id` (1) is that key, `costume_id` (2) is the Atlas ID or
-  zero for an unregistered asset, and `appearance_ascensions` (6) describes
-  the look. Fields 3–5 and their names `ascensions`, `skill_ids`, `np_ids`
-  are reserved. Old protobuf readers see empty lists for them in new data;
-  the JSON keys are gone. Select skills and NPs in servant order by testing
-  membership of the asset key in each entry's `costumes` list. The old
-  grouping by equivalent gated kits is no longer exported.
+  zero for an unregistered asset. `ascensions` (3) lists stages with the
+  same gated skills and NPs, ignoring unlock thresholds. It is empty when
+  no ascension gate exists or no stage matches. `skill_ids` (4) and
+  `np_ids` (5) list the entries whose `costumes` include the asset key, in
+  servant order. `appearance_ascensions` (6) describes the look.
 - **NPs carry Atlas' resolved `detail`** (level-dependent values already
   filled in; the raw `unmodifiedDetail` keeps the `[{0}]` placeholders and is
   not emitted), mirroring the skill field.
