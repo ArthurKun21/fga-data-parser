@@ -1,6 +1,6 @@
 # Match costumes to ascensions in Teams and Script Maker
 
-- **Status:** Proposed. No implementation in this change.
+- **Status:** Preview handoff. The parser exports all six costume fields. Editor changes belong to FGA Preview.
 - **Repository:** FGA Preview, inspected at `902a6d7c4`.
 - **Producer:** [fga-data-parser implementation plan](fga-data-parser-costume-appearance-ascensions.md).
 - **Prerequisite for shipping:** a reviewed `ArthurKun21/fga-data` release containing
@@ -35,30 +35,40 @@ in `data/src/commonMain/proto/servant.proto`:
 
 ```proto
 message Costume {
-  reserved 3, 4, 5;
-  reserved "ascensions", "skill_ids", "np_ids";
   int32 battle_chara_id = 1;
   int32 costume_id = 2;
+  repeated int32 ascensions = 3;
+  repeated int32 skill_ids = 4;
+  repeated int32 np_ids = 5;
   repeated int32 appearance_ascensions = 6;
 }
 ```
 
-Remove the retired properties from FGA's costume mapping. Preserve FGA's local
-`import "common.proto";` when mirroring the field. The parser uses a different import root.
+Keep the existing mappings for fields 1–5. The proposal to reserve fields 3–5
+has been superseded. Preserve FGA's local `import "common.proto";` when
+mirroring field 6. The parser uses a different import root.
 
 | Field | Meaning and use |
 | --- | --- |
 | `battle_chara_id` (1) | Effective costume key for the portrait, skill and NP lookups. |
 | `costume_id` (2) | Small ID scoped to its servant. Used for labels and raw gates. |
+| `ascensions` (3) | Ascensions with matching gated skills and NPs, ignoring unlock thresholds. |
+| `skill_ids` (4), `np_ids` (5) | Eligible entries in servant order, including upgrades and off-slot NPs. |
 | `appearance_ascensions` (6) | Sorted, distinct compatible portrait keys in `1..4`. `[]` means no forced switch. |
 
-Filter the original skills and NPs by the effective stage: use each entry's `costumes`
-for a costume asset and `ascensions` for a plain stage. Preserve order and all eligible
-upgrades. Readers expecting the retired lists see empty values on new data. Verify this
-migration before shipping. Mélusine's two early costumes share skills and have distinct
-appearances. Never derive field 6 from old field 3, translated names, ID arithmetic,
-trait equality or image URLs.
-No runtime Atlas API calls or servant-specific compatibility table in the app.
+For an equipped costume, use its skill and NP IDs or filter the original entries
+by membership of `battle_chara_id` in `entry.costumes`. Preserve order and all
+eligible upgrades. Select the primary NP from slot 1. For plain ascensions,
+preserve the existing battle skill resolver using `locked` gates per slot.
+`Skill.ascensions` includes leveling thresholds; relying on it alone would hide
+Mélusine's `888550` at ascensions 1–2 even when fully unlocked. Keep existing
+NP stage filtering.
+
+Use real face keys for plain choices. A costume with an empty field 6 keeps
+the current base; a nonempty field 6 restricts compatible choices. Mélusine's
+two early costumes share skills and have distinct appearances. Never derive
+field 6 from field 3, translated names, ID arithmetic, trait equality or image
+URLs. No runtime Atlas API calls or servant-specific compatibility table in the app.
 
 ### 1. Load appearance metadata in `data`
 
@@ -98,7 +108,8 @@ can start at either 3 or 4. The existing `stage = 304850` alone cannot distingui
 
 - **Plain ascension:** `stage` is `1..4`; the optional base is absent.
 - **Costume:** `stage` is the costume's `battleCharaId`. The default base is the lowest
-  compatible ascension, or 1 for an unrestricted costume. Persist a non-default base, including
+   compatible ascension, or the first available face for an unrestricted costume. Leave it
+   unset when there are no ascension faces. Persist a non-default base, including
   4 for a `[3, 4]` costume. Keep the value absent when the default suffices.
 - **Legacy costume:** derive the default base when absent. Ignore invalid or incompatible
   bases on read. Keep legacy null stages and unresolved keys intact. Merely opening a party
