@@ -36,6 +36,11 @@ JP keeps the primary file names and the `.pb` outputs. The other regions write
 suffixed JSON only (e.g. `servant_data.na.json`), which the translation step
 cross-references for official per-region text.
 
+When building JP, the parser compares costume appearances with the existing
+`servant_data.json` in `--output-dir`. It logs additions and stops before
+writing outputs if a verified appearance changes or disappears. `--force`
+refreshes the inputs and keeps this check enabled.
+
 The protobuf messages are defined in `protos/fga_data_parser/*.proto`; the
 `.pb` files contain a `ServantList` / `MysticCodeList` / `CraftEssenceList`
 message respectively.
