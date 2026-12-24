@@ -109,10 +109,18 @@ def test_cli_writes_jp_proto_and_region_suffixed_json(tmp_path, monkeypatch, reg
     assert (tmp_path / "nice_servant_lore.json").exists()
     assert jp[0]["skills"][0]["costumes"] == [100120]
     assert na[0]["skills"][0]["costumes"] == [100120]
-    # Availability belongs to each region's entries, even with identical costume data.
+    # Regions share appearance evidence but resolve their own skills and NPs.
     assert requested.count("jp/raw") == 1
-    costume = {"battle_chara_id": 100120, "costume_id": 12, "appearance_ascensions": [1]}
-    assert jp[0]["costumes"] == na[0]["costumes"] == [costume]
+    costume = {
+        "battle_chara_id": 100120,
+        "costume_id": 12,
+        "ascensions": [],
+        "skill_ids": [1, 2],
+        "np_ids": [100101],
+        "appearance_ascensions": [1],
+    }
+    assert jp[0]["costumes"] == [costume]
+    assert na[0]["costumes"] == [{**costume, "skill_ids": [1]}]
     assert all(100120 in skill["costumes"] for skill in jp[0]["skills"])
     assert jp[0]["nps"][0]["costumes"] == na[0]["nps"][0]["costumes"] == [100120]
 

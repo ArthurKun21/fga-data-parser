@@ -66,18 +66,20 @@ message AppendPassive {
   AppendPassiveSkill skill = 2;
 }
 
-// One costume stage. To find its kit, select skills and noble phantasms
-// whose costumes list contains battle_chara_id.
+// One costume stage, with its usable skills, noble phantasms and appearance.
 message Costume {
-  // Retired kit equivalence and reverse lookups.
-  reserved 3, 4, 5;
-  reserved "ascensions", "skill_ids", "np_ids";
-
   // Key of the costume maps in ServantAssetGroup and of Skill.costumes.
   int32 battle_chara_id = 1;
   // Atlas costume id (11+): the costume side of SkillLocked. 0 for costume assets the lore
   // export lists no costume for (Hyde shares Jekyll's costume).
   int32 costume_id = 2;
+  // Ascensions with the same gated skills and NPs, ignoring unlock thresholds.
+  // Empty when there are no ascension gates or no ascension matches.
+  repeated int32 ascensions = 3;
+  // Usable skill and NP IDs in servant order, keyed by battle_chara_id
+  // in each entry's costumes list.
+  repeated int32 skill_ids = 4;
+  repeated int32 np_ids = 5;
   // Ascension face keys matching this costume's appearance, sorted and unique.
   // Empty means no verified association. Consumers should not force an ascension change.
   repeated int32 appearance_ascensions = 6;

@@ -54,6 +54,10 @@ class Costume(Model):
     # Atlas costume id (11+), the costume side of SkillLocked; 0 for costume assets the
     # lore export lists no costume for (Hyde shares Jekyll's costume).
     costume_id: int
+    # Ascensions sharing the costume's gated skills and NPs, independent of its look.
+    ascensions: list[int] = Field(default_factory=list)
+    skill_ids: list[int] = Field(default_factory=list)
+    np_ids: list[int] = Field(default_factory=list)
     # Compatible face keys only. An empty list leaves the selected ascension unchanged.
     appearance_ascensions: list[int] = Field(default_factory=list)
 

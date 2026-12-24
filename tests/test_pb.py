@@ -1,5 +1,3 @@
-from google.protobuf.descriptor_pb2 import DescriptorProto
-
 from fga_data_parser import common_pb2, craft_essence_pb2, mystic_code_pb2, servant_pb2
 from fga_data_parser.craft_essence import CraftEssence, CraftEssenceAssets, CraftEssenceSkill
 from fga_data_parser.enums import (
@@ -116,6 +114,9 @@ def make_servant() -> Servant:
             Costume(
                 battle_chara_id=100130,
                 costume_id=13,
+                ascensions=[3],
+                skill_ids=[1],
+                np_ids=[100101],
                 appearance_ascensions=[3, 4],
             ),
             Costume(battle_chara_id=100131, costume_id=0),
@@ -192,32 +193,41 @@ def test_servant_round_trip() -> None:
     assert list(dragon.appearance_ascensions) == [3, 4]
     assert list(unregistered.appearance_ascensions) == []
     assert (dragon.battle_chara_id, dragon.costume_id) == (100130, 13)
+    assert list(dragon.ascensions) == [3]
+    assert list(dragon.skill_ids) == [1]
+    assert list(dragon.np_ids) == [100101]
     assert (unregistered.battle_chara_id, unregistered.costume_id) == (100131, 0)
+    assert list(unregistered.ascensions) == []
+    assert list(unregistered.skill_ids) == []
+    assert list(unregistered.np_ids) == []
 
 
 def test_costume_wire_compatibility() -> None:
     assert {f.name: f.number for f in servant_pb2.Costume.DESCRIPTOR.fields} == {
         "battle_chara_id": 1,
         "costume_id": 2,
+        "ascensions": 3,
+        "skill_ids": 4,
+        "np_ids": 5,
         "appearance_ascensions": 6,
     }
-    descriptor = DescriptorProto()
-    servant_pb2.Costume.DESCRIPTOR.CopyToProto(descriptor)
-    assert {n for r in descriptor.reserved_range for n in range(r.start, r.end)} == {3, 4, 5}
-    assert set(descriptor.reserved_name) == {"ascensions", "skill_ids", "np_ids"}
     # Old packed fields 3-5: kit ascensions [1, 2], skills [7], NPs [9].
     legacy = servant_pb2.Costume.FromString(
         b"\x08\x01\x10\x0b\x1a\x02\x01\x02\x22\x01\x07\x2a\x01\x09"
     )
     assert (legacy.battle_chara_id, legacy.costume_id) == (1, 11)
+    assert list(legacy.ascensions) == [1, 2]
+    assert list(legacy.skill_ids) == [7]
+    assert list(legacy.np_ids) == [9]
     assert list(legacy.appearance_ascensions) == []
     model = make_servant()
     data = servants_to_bytes([model])
     assert data == servants_to_bytes([model])
     decoded = servant_pb2.ServantList.FromString(data).servants[0]
-    assert [list(c.appearance_ascensions) for c in decoded.costumes] == [
-        c["appearance_ascensions"] for c in model.model_dump(mode="json")["costumes"]
-    ]
+    for costume, record in zip(
+        decoded.costumes, model.model_dump(mode="json")["costumes"], strict=True
+    ):
+        assert costume == servant_pb2.Costume(**record)
 
 
 def test_servant_without_costumes_round_trips() -> None:

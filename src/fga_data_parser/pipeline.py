@@ -136,7 +136,14 @@ def build_servants(
             skills=skills,
             append_passives=_build_append_passives(raw.get("appendPassive", [])),
             costumes=_build_costumes(
-                face_ascensions, costumes, servant_id, region, appearances or {}
+                face_ascensions=face_ascensions,
+                ascensions=ascensions,
+                costumes=costumes,
+                skills=skills,
+                nps=nps,
+                servant_id=servant_id,
+                region=region,
+                appearances=appearances or {},
             ),
         )
         servant_list.append(servant)
@@ -584,15 +591,32 @@ def _resolve_stages(
 
 
 def _build_costumes(
+    *,
     face_ascensions: list[int],
+    ascensions: list[int],
     costumes: dict[int, int | None],
+    skills: list[Skill],
+    nps: list[NoblePhantasm],
     servant_id: int,
     region: str,
     appearances: Appearances,
 ) -> list[Costume]:
-    """Keep each regional costume and restrict JP appearance matches to real faces."""
+    """Use regional kits and restrict JP appearance matches to real faces."""
+    # Resolved skill ascensions include unlock thresholds. Compare the gates
+    # directly because costumes always have the final ascension's unlocks.
+    gates = [_split_gates(entry.locked) for entry in [*skills, *nps] if entry.locked]
+    gated_stages = [(_gated_ascensions(ascensions, limits), ids) for limits, ids in gates]
+    has_ascension_gates = any(limits for limits, _ in gates)
+
     result = []
     for asset, costume_id in costumes.items():
+        matching = []
+        if has_ascension_gates:
+            matching = [
+                ascension
+                for ascension in ascensions
+                if all((ascension in stages) == (costume_id in ids) for stages, ids in gated_stages)
+            ]
         match = appearances.get((servant_id, asset))
         evidence = match.stages if match and costume_id is not None else ()
         stages = sorted(set(face_ascensions).intersection(evidence))
@@ -606,7 +630,14 @@ def _build_costumes(
                 evidence,
             )
         result.append(
-            Costume(battle_chara_id=asset, costume_id=costume_id or 0, appearance_ascensions=stages)
+            Costume(
+                battle_chara_id=asset,
+                costume_id=costume_id or 0,
+                ascensions=matching,
+                skill_ids=[skill.id for skill in skills if asset in skill.costumes],
+                np_ids=[np.id for np in nps if asset in np.costumes],
+                appearance_ascensions=stages,
+            )
         )
     return result
 

@@ -25,16 +25,16 @@ def test_previous_appearance_requires_consistent_schema():
 
 def test_previous_appearance_allows_both_legacy_formats():
     assert previous_appearance_map([{"id": 1}, {"id": 2}]) == {}
-    retired = {
+    costume = {
         "battle_chara_id": 304830,
         "costume_id": 11,
         "ascensions": [1, 2],
         "skill_ids": [888550],
         "np_ids": [304801],
     }
-    servants = [{"id": 304800, "costumes": [retired]}]
+    servants = [{"id": 304800, "costumes": [costume]}]
     assert previous_appearance_map(servants) == {}
-    retired["appearance_ascensions"] = [1]
+    costume["appearance_ascensions"] = [1]
     assert previous_appearance_map(servants) == {(304800, 304830): [1]}
 
 

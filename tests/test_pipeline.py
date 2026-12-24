@@ -212,14 +212,14 @@ def _stages(entries: list[Skill]) -> list[tuple[int, list[int], list[int]]]:
     return [(entry.id, entry.ascensions, entry.costumes) for entry in entries]
 
 
-def _costume_kits(servant: Servant) -> list[tuple[int, int, list[int], list[int]]]:
-    """Reconstruct the old reverse lookups using only entry availability."""
+def _costume_kits(servant: Servant) -> list[tuple[int, int, list[int], list[int], list[int]]]:
     return [
         (
             costume.battle_chara_id,
             costume.costume_id,
-            [s.id for s in servant.skills if costume.battle_chara_id in s.costumes],
-            [np.id for np in servant.nps if costume.battle_chara_id in np.costumes],
+            costume.ascensions,
+            costume.skill_ids,
+            costume.np_ids,
         )
         for costume in servant.costumes
     ]
@@ -768,8 +768,8 @@ def test_ascension_gated_kit_replaces_the_base_kit() -> None:
     ]
     # Both costumes keep the base kit, the one of the 1st and 2nd ascensions.
     assert _costume_kits(servant) == [
-        (100120, 12, [1, 2, 3], [100101]),
-        (100130, 13, [1, 2, 3], [100101]),
+        (100120, 12, [1, 2], [1, 2, 3], [100101]),
+        (100130, 13, [1, 2], [1, 2, 3], [100101]),
     ]
 
 
@@ -811,12 +811,21 @@ def test_appearance_independent_of_regional_gates() -> None:
         [raw], region="NA", costume_ids=COSTUME_IDS, appearances=appearances
     )
     assert _costume_kits(servant) == [
-        (100120, 12, [1], [100101]),
-        (100130, 13, [2], [100101]),
+        (100120, 12, [1, 2], [1], [100101]),
+        (100130, 13, [3, 4], [2], [100101]),
     ]
     assert [c.appearance_ascensions for c in servant.costumes] == [[3, 4], [3, 4]]
     assert _stages(servant.skills) == [(1, [1, 2], [100120]), (2, [3, 4], [100130])]
     assert servant.nps[0].costumes == [100120, 100130]
+
+
+def test_costume_kit_falls_back_to_all_stages_without_faces() -> None:
+    raw = stage_servant(skills=[stage_skill(1, 3), stage_skill(2, 3, gates=[3, 13])])
+    del raw["extraAssets"]["faces"]["ascension"]
+    appearances = resolve_appearances(100100, COSTUME_IDS[100100], {}, {12: 1, 13: 3})
+    (servant,) = build_servants([raw], costume_ids=COSTUME_IDS, appearances=appearances)
+    assert [c.ascensions for c in servant.costumes] == [[1, 2], [3, 4]]
+    assert [c.appearance_ascensions for c in servant.costumes] == [[], []]
 
 
 @pytest.mark.parametrize(
@@ -854,8 +863,8 @@ def test_ascension_and_costume_gates_combine() -> None:
     # Costume 12 has the kit of the 1st/2nd ascensions, the dragon costume that
     # of the 3rd/4th.
     assert _costume_kits(servant) == [
-        (100120, 12, [1], [100101]),
-        (100130, 13, [2], [100101]),
+        (100120, 12, [1, 2], [1], [100101]),
+        (100130, 13, [3, 4], [2], [100101]),
     ]
 
 
@@ -935,9 +944,9 @@ def test_costume_gated_kit_replaces_the_base_kit_in_that_costume() -> None:
         (4, [], [100120]),
     ]
     assert _costume_kits(servant) == [
-        (100110, 11, [1], [100101]),
-        (100120, 12, [2, 4], [100101]),
-        (100130, 13, [3], [100101]),
+        (100110, 11, [], [1], [100101]),
+        (100120, 12, [], [2, 4], [100101]),
+        (100130, 13, [], [3], [100101]),
     ]
 
 
@@ -971,6 +980,10 @@ def test_np_ascension_gates_replace_the_base_np() -> None:
         (2, [3, 4], []),
         (3, [3, 4], []),
     ]
+    assert _costume_kits(servant) == [
+        (100120, 12, [1, 2], [], [1]),
+        (100130, 13, [1, 2], [], [1]),
+    ]
 
 
 def test_np_costume_gates_replace_the_base_np() -> None:
@@ -997,8 +1010,8 @@ def test_np_costume_gates_replace_the_base_np() -> None:
         (3, [1, 2, 3, 4], [100120, 100130]),
     ]
     assert _costume_kits(servant) == [
-        (100120, 12, [], [2, 3]),
-        (100130, 13, [], [2, 3]),
+        (100120, 12, [], [], [2, 3]),
+        (100130, 13, [], [], [2, 3]),
     ]
 
 
@@ -1052,8 +1065,8 @@ def test_costume_assets_unknown_to_the_lore_export_stay_usable() -> None:
     assert servant.skills[0].costumes == [100120, 100130]
     # With no lore entry there is no costume id either.
     assert _costume_kits(servant) == [
-        (100120, 0, [1], [100101]),
-        (100130, 0, [1], [100101]),
+        (100120, 0, [], [1], [100101]),
+        (100130, 0, [], [1], [100101]),
     ]
 
 
@@ -1063,8 +1076,8 @@ def test_ungated_entries_available_in_every_costume() -> None:
     )
 
     assert _costume_kits(servant) == [
-        (100120, 12, [1, 2], [100101]),
-        (100130, 13, [1, 2], [100101]),
+        (100120, 12, [], [1, 2], [100101]),
+        (100130, 13, [], [1, 2], [100101]),
     ]
 
 
@@ -1076,8 +1089,8 @@ def test_costume_availability_ignores_unlock_thresholds() -> None:
 
     assert _stages(servant.skills) == [(1, [], [100120]), (2, [4], [100130])]
     assert _costume_kits(servant) == [
-        (100120, 12, [1], [100101]),
-        (100130, 13, [2], [100101]),
+        (100120, 12, [1, 2], [1], [100101]),
+        (100130, 13, [3, 4], [2], [100101]),
     ]
 
 
