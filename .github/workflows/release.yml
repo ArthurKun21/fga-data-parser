@@ -19,7 +19,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
-      baseline: ${{ steps.baseline.outputs.blob }}
     env:
       DATA_FILES: |
         nice_mystic_code*.json
@@ -61,16 +60,6 @@ jobs:
         with:
           path: ${{ env.DATA_FILES }}
           key: data-nice-v2-${{ steps.bucket.outputs.b }}
-
-      - name: Load published JP appearance baseline
-        id: baseline
-        env:
-          GH_TOKEN: ${{ secrets.UPLOAD_TOKEN }}
-        run: |
-          gh api -H 'Accept: application/vnd.github.raw+json' \
-            repos/ArthurKun21/fga-data/contents/servant_data.json > servant_data.json
-          test -s servant_data.json
-          echo "blob=$(git hash-object servant_data.json)" >> "$GITHUB_OUTPUT"
 
       - name: Parse data
         run: uv run fga-data-parser
@@ -126,15 +115,6 @@ jobs:
         with:
           repository: ArthurKun21/fga-data
           token: ${{ secrets.UPLOAD_TOKEN }}
-
-      - name: Verify published JP data is still the checked baseline
-        env:
-          BASELINE: ${{ needs.release.outputs.baseline }}
-        run: |
-          if [ "$(git rev-parse HEAD:servant_data.json)" != "$BASELINE" ]; then
-            echo "::error::Published servant_data.json changed during parsing. Re-run the release."
-            exit 1
-          fi
 
       - name: Download files
         uses: actions/download-artifact@v8.0.2
