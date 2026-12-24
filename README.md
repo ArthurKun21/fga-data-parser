@@ -19,9 +19,14 @@ This downloads the raw servant, mystic code, and craft essence data for all
 game regions (JP, CN, TW, KR, NA) and caches it next to the generated files.
 JP servants come from the lore export, which is the plain servant export plus
 each servant's profile; it also links costume ids to costume assets for every
-region, so each servant's `costumes` carry their ascension tie and the skill
-and NP ids usable in them. It writes (JSON for humans, protobuf for
-applications):
+region. Each costume lists its usable skill and NP IDs, `ascensions` sharing
+its gated kit, and `appearance_ascensions` matching its look. For example,
+Mélusine's costumes 304830 and 304840 both share the `[1, 2]` kit but match
+`[1]` and `[2]` respectively. An empty appearance list means to keep the
+current ascension. The parser also caches JP raw servant costume data for
+every region. Use `--force` to refresh both sources.
+
+It writes (JSON for humans, protobuf for applications):
 
 - `servant_data.json` / `servant_data.pb`
 - `mystic_code_data.json` / `mystic_code_data.pb`
