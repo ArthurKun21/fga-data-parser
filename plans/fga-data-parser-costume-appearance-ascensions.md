@@ -1,6 +1,6 @@
 # Export costume appearance ascensions for every servant
 
-- **Status:** Proposed. No parser changes or release in this change.
+- **Status:** Implemented and verified locally, including the `build_servants` check. Release and Preview handoff pending.
 - **Repository:** [ArthurKun21/fga-data-parser](https://github.com/ArthurKun21/fga-data-parser), inspected at `6e79f6b4b`.
 - **Consumer:** [FGA Preview costume selection plan](servant-costume-ascension-restrictions.md).
 - **Release target:** `ArthurKun21/fga-data`, using the existing `servant_data.pb` asset.
@@ -177,7 +177,7 @@ protobufs likewise. Re-run offline from cache and check byte-for-byte reproducib
 Run `uv run fgo-translate` with `--atlas-data`, `--chaldea-data`, `--output-dir` and a scratch
 copy of `--overwrite-translations`, which that CLI rewrites in place.
 
-The 2026-12-24 audit found 157 costume assets on 123 servant entries, with 156 raw matches.
+The audit found 157 costume assets on 123 servant entries, with 156 raw matches.
 The following is a review fixture for the first export. Never use it as a production lookup
 or require all future releases to keep these counts.
 
@@ -211,3 +211,51 @@ changed associations.
    schemas and that the other release assets remain available. Compare the `Costume` message
    across repositories; preserve the parser's `fga_data_parser/common.proto` import and
    FGA's `common.proto` import.
+
+## 7. Integrate the appearance check into `build_servants`
+
+This supersedes the separate comparison step in section 6.1. The published JP
+export remains the release baseline. Validate the new JP models before writing
+any region's output, including when JP comes last in `--regions`.
+
+1. Move mapping validation and comparison from `scripts/check_appearances.py`
+   into the parser. Use `(servant_id, battle_chara_id)` keys and validate every
+   list, including empty ones, before comparing verified associations.
+2. Have the CLI read the previous `servant_data.json` from `--output-dir`
+   for JP builds and pass the mapping to `build_servants`. Keep file access
+   out of the pipeline. Allow a first run and a wholly legacy export; reject
+   a partially migrated or malformed baseline. Skip JP comparison on other regions.
+3. Report additions, changes and removals with owner and asset IDs. Permit
+   additions and unchanged mappings. Fail on any change or loss of an existing
+   association, including a missing costume or servant. `--force` refreshes
+   inputs without bypassing this check.
+4. In the release job, obtain the previous `ArthurKun21/fga-data` JP JSON
+   before parsing. Fail if it cannot be retrieved, and guard against a change
+   to the baseline before `data-update` writes the artifacts. Remove the
+   comparison script and its artifact. Preserve the release triggers and filenames.
+5. Migrate the tests, update the documentation and run lint, formatting and
+   the full suite. Exercise the integrated check on cached real data, including
+   a deliberate regression in a scratch copy. Record results here after verification.
+
+### Implementation and verification results
+
+- `cli._load_lore` reads the previous JP JSON once when JP is requested.
+  `costume.py` validates the mapping and computes differences. `build_servants`
+  checks the completed JP models before returning. The standalone script and
+  its workflow artifact were removed.
+- The release job fetches `ArthurKun21/fga-data/servant_data.json` through
+  the GitHub Contents API. The downloaded file's Git blob ID matched the
+  published metadata. `data-update` verifies that ID against the checkout
+  before downloading replacement files.
+- The published baseline had 481 servants and no appearance fields. A cached
+  five-region run with JP last logged **71 additions across 56 owners**.
+  Mélusine 304800 emitted `304830 → [1]`, `304840 → [2]`, `304850 → [3, 4]`.
+  All 15 JSON files and three parser protobufs matched the pre-integration
+  outputs byte-for-byte. An offline repeat reported no association changes.
+- In a scratch baseline, setting asset 304830 to `[2]` produced
+  `changed servant 304800 asset 304830: [2] -> [1]`. The CLI exited with
+  status 1 and preserved all 18 files. Tests also cover removals, duplicates,
+  invalid lists, partial migration, `--force`, and runs without JP.
+- `uv run pytest -q`: **271 passed**. Ruff lint and formatting checks passed.
+  No release was triggered. The first published tag and released-asset
+  verification in section 6.3 remain pending a reviewed release.
