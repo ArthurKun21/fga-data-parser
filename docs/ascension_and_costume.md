@@ -8,8 +8,8 @@ a consumer uses them, and how Chaldea's battle simulator Laplace handles the
 same problem. `docs/fga_data_parser.md` keeps the rest of the data-format
 knowledge and a short summary of this one.
 
-Every id, count and output below was checked against the five-region outputs
-of 2026-12-14: JP has 479 servants and 155 costumes on 121 of them; CN has
+The stage and kit examples use the five-region outputs of 2026-12-14:
+JP has 479 servants and 155 costumes on 121 of them; CN has
 138 costumes, TW 127, KR 125, NA 120.
 
 ## The short version
@@ -22,12 +22,11 @@ of 2026-12-14: JP has 479 servants and 155 costumes on 121 of them; CN has
   the keys every other stage field uses.
 - `Skill` and `NoblePhantasm` say where an entry is usable: `locked` holds
   the raw gates, `ascensions` and `costumes` the resolved stages.
-- `Servant.costumes` says the same per costume: its asset key, its Atlas
-  costume id, the ascensions it shares its kit with, and the skill and NP ids
-  usable in it.
+- `Servant.costumes` lists each costume's asset key, Atlas costume id,
+  `skill_ids` and `np_ids`. `ascensions` records which stages share its
+  gated skills and NPs. `appearance_ascensions` records which faces match.
 - Most servants' kits do not depend on the stage beyond "skill N unlocks at
-  ascension N". Only five JP servants carry stage gates, and only Melusine's
-  and U-Olga Marie's costumes are tied to ascensions.
+  ascension N". Only five JP servants carry stage gates in this snapshot.
 - A transform overwrites the stage. Melusine's skill 3 lands on the plain 3rd
   ascension whatever costume she wore; the costume is left behind.
 
@@ -109,8 +108,7 @@ Two consequences run through the whole model:
   costume only, where they replace the base kit.
 - **Form** — a group of stages that share a gated kit. Melusine's ascensions
   1–2 and her costumes 11 and 12 are her fairy form; ascensions 3–4 and
-  costume 13 are her dragon form. `Costume.ascensions` names the ascensions
-  of a costume's form.
+  costume 13 are her dragon form. The two fairy costumes have distinct looks.
 
 ## Where the data comes from
 
@@ -140,12 +138,50 @@ Two consequences run through the whole model:
   names (2 and 3), Mash's rarity, cost, exp type, ATK/HP and class-passive
   overrides (Paladin costumes 17/19/20) and one skill-name override
   (106400). None of it is emitted today.
-- **Not served by the Atlas API:** the raw `mstSvtCostume` table. It is the
-  only source for which ascension *look* a costume reproduces
-  (`script.supportBaseLimitCount` — 1, 2 or 3 on 65 of its 156 JP records;
-  Melusine's costumes 11/12/13 carry 1/2/3), for costume groups
-  (`groupIndex` — Melusine's dragon costume and Mash's Ortinacos and Paladin
-  costumes) and for release flags. `profile.costume` has no `script`.
+- **Raw servant responses** include `mstSvtCostume`, including the script
+  omitted from `profile.costume`. See [Mélusine](https://api.atlasacademy.io/raw/JP/servant/304800)
+  and [Mash](https://api.atlasacademy.io/raw/JP/servant/800100).
+
+### Costume appearance
+
+`Costume.appearance_ascensions` lists compatible face keys. It describes
+appearance only. Each skill and NP carries its own stage availability.
+Neither appearance nor availability establishes ownership or progression.
+
+Join JP raw rows to JP lore by `(svtId, id)` and use the registered
+`battleCharaId` on that form. A JP owner with costume faces needs an explicit
+`profile.costume` map. Each registration needs a nonempty JP `name` and a
+map key equal to `battleCharaId`. `script.supportBaseLimitCount` values 1 and 2
+already name the first and second appearances. Value 3 covers `[3, 4]`
+because the final portrait uses the third battle appearance. The skill
+limit-count conversion does not apply. A registered ID of 11 or above
+references another costume on the same owner: Mash's 20 → 17 → 3 gives asset
+800210 `[3, 4]` while retaining its own kit.
+
+An absent or null script or base allows an explicit JP title suffix `（第一再臨）`,
+`（第二再臨）` or `（第三再臨）` to supply the appearance. When both sources
+exist they must agree. Descriptions, unlock text and `groupIndex` are ignored.
+Without evidence the list is empty; Hyde 600710's unregistered face 600740
+also retains costume ID 0. Regional outputs intersect the JP result with
+the form's actual face keys. Evidence with no matching key, including a
+missing face ascension map, logs a warning and keeps the costume with `[]`.
+Consumers should keep the current ascension for `[]`.
+
+| Servant | Asset | Costume ID | `appearance_ascensions` |
+| --- | ---: | ---: | --- |
+| Mélusine 304800 | 304830 | 11 | `[1]` |
+| Mélusine 304800 | 304840 | 12 | `[2]` |
+| Mélusine 304800 | 304850 | 13 | `[3, 4]` |
+| U-Olga Marie 4000100 | 4000130 | 11 | `[2]` |
+| Mash 800100 | 800210 | 20 | `[3, 4]` |
+| Shiki 102800 | 102850 | 13 | `[3, 4]` |
+| Hyde 600710 | 600740 | 0 | `[]` |
+
+The initial JP export matched the 2026-12-24 review fixture exactly:
+157 assets on 123 forms, 156 registered, 71 classified on 56 forms.
+Direct bases 1/2/3 accounted for 26/32/8, one used a reference and four
+used the title alone. All 14 explicit titles agreed. The remaining 86
+assets had no verified association. These counts describe that snapshot.
 
 ## How the parser builds it
 
@@ -157,14 +193,17 @@ Two consequences run through the whole model:
 - **Entries** — `_build_nps` and `_parse_skills` build `nps` and `skills`,
   dropping entries whose `functions` are empty (not live yet). Each entry's
   `releaseConditions` are collected into `locked` by `_equip_costume_locks`.
-- **Stage universe** — `_servant_stages` returns the ascension keys and a
-  `costume asset key -> costume id` map from the lore link. An asset the lore
+- **Stage universe** — `_servant_stages` groups actual ascension face keys,
+  the `costume asset key -> costume id` mapping and the ascensions used for
+  skills and NPs. Only the last can fall back to all four stages. Face keys
+  must be canonical decimal strings. Aliases like `"01"` could point a
+  consumer at a missing face, so the parser rejects them. An asset the lore
   export does not list maps to `None` (Hyde's).
 - **Resolution** — `_resolve_stages` fills `ascensions` and `costumes`: first
   for the NPs (no threshold), then for the skills with each one's
   `condLimitCount`. Entries sharing a slot (`num`) are resolved together.
-- **Costumes** — `_build_costumes` describes each costume from the gates and
-  the resolved lists.
+- **Costumes** — `_build_costumes` joins each costume's IDs to the JP
+  appearance evidence and restricts it to available face keys.
 - **Alternate forms** — `_transform_target_ids` collects every servant's
   transform targets; a second pass writes `alternate_forms_id` both ways.
 
@@ -195,10 +234,9 @@ skills in slot 3 (trimmed to the fields that matter):
   ascensions its sibling does not own, but only where it is unlocked —
   `condLimitCount` 3 means 3–4 — which leaves `[]`; it keeps the other two
   costumes (`[304830, 304840]`).
-- `_build_costumes`: costume 304830 has no gated entry, exactly like
-  ascensions 1–2, so `ascensions: [1, 2]` and
-  `skill_ids: [886450, 887450, 888550]`. Costume 304850 shares its gated set
-  with ascensions 3–4, so `[3, 4]` and `[886450, 887450, 888575]`.
+- `_build_costumes`: the three asset keys match appearances `[1]`, `[2]`
+  and `[3, 4]` respectively. Filtering `skills` by costume 304830 yields
+  `[886450, 887450, 888550]`; 304850 yields `[886450, 887450, 888575]`.
 
 The NP slot resolves the same way from NP 304802's conditions (`3` or `13`):
 304801 gets `ascensions [1, 2]`, `costumes [304830, 304840]`; 304802 gets
@@ -321,7 +359,7 @@ Chaldea does.
 nothing in `nice_servant.json` links the two: `voicePrefix.costume` is a voice
 index, and there is no formula (Mash's costume 18 is `800151`, not `800180`).
 The link comes from `profile.costume` of `export/JP/nice_servant_lore.json`
-(`pipeline.build_costume_ids`): 154 costumes on 120 servants as of 2026-12.
+(`pipeline.build_costume_lore`): 154 costumes on 120 servants on 2026-12-14.
 Costume ids are region-independent master data and JP is the superset, which
 is why one JP download resolves every region. A costume gate the export has
 no costume for raises instead of silently misplacing the slot. Costume assets
@@ -330,42 +368,34 @@ to no gate, so ungated entries stay usable in them. Both sides of the link are
 emitted per costume (`Costume.battle_chara_id` / `Costume.costume_id`, the
 latter 0 in Hyde's case).
 
-### Servant.costumes and the form tie
+### Servant.costumes and kit lookup
 
 `Servant.costumes` holds one `Costume` per `faces.costume` asset key
-(`pipeline._build_costumes`) — the costume-side view of the same resolution,
-so the id spaces meet in one object:
+(`pipeline._build_costumes`):
 
 - `battle_chara_id` — the asset key, as in `assets.*.costume` and
   `Skill.costumes`.
 - `costume_id` — the Atlas costume id, as in `SkillLocked.costume` and in the
   `ascensionAdd` maps keyed by it.
-- `ascensions` — the ascensions the costume shares its form with: those in
-  which **the same gated skills and NPs** are usable as in the costume. Only
-  gates count; unlock thresholds are ignored as they are for costumes. A
-  servant without an ascension gate has a kit that does not depend on the
-  ascension, so every costume stays untied (`[]`) — most costumes. Mash's
-  costumes also stay `[]`: her kits swap between costumes, and no ascension
-  has them.
-- `skill_ids` / `np_ids` — the ids of the servant's `skills` / `nps` whose
-  `costumes` hold the asset key, in servant order.
+- `ascensions` — the ascensions with the same gated skills and NPs. The
+  comparison ignores skill unlock thresholds because costumes have all
+  unlocks. The list is empty if there are no ascension gates or no match.
+- `skill_ids` and `np_ids` — IDs of entries whose `costumes` include the
+  asset key, in the order they appear on the regional servant.
+- `appearance_ascensions` — the face keys matching this look.
 
-JP outputs (`ascensions` / `skill_ids` / `np_ids`):
+For example, Mélusine's costumes 304830 and 304840 both have
+`ascensions: [1, 2]`. Their `appearance_ascensions` are `[1]` and `[2]`
+respectively. Always use the appearance field when choosing a face.
 
-| Servant | `battle_chara_id` (`costume_id`) | ascensions | skill_ids | np_ids |
-| --- | --- | --- | --- | --- |
-| 304800 | 304830 (11), 304840 (12) | `[1,2]` | `[886450, 887450, 888550]` | `[304801]` |
-| 304800 | 304850 (13) | `[3,4]` | `[886450, 887450, 888575]` | `[304802]` |
-| 4000100 | 4000130 (11) | `[1,2]` | `[2516650, 2517450, 2518650]` | `[4000101]` |
-| 800100 | 800140 (12) | `[]` | `[457000, 459550, 460250, 744450, 2162350]` | `[800105, 800106, 800108]` |
-| 800100 | 800190 (17) | `[]` | `[2476450, 2550, 133550]` | `[800107, 800108]` |
-| 600710 | 600740 (0) | `[]` | his 5 skills | `[]` |
-| the other 117 servants | 141 costumes | `[]` | every skill | every NP |
-
-Every other costume has `ascensions: []`; CN additionally ties Typhon
-Ephemeros' 2801130 to `[1,2]`. Melusine's trait overrides agree
-independently: `ascensionAdd.individuality.costume["304830"]` equals
-`ascension["0"]`, and `costume["304850"]` equals `ascension["3"]`.
+| Servant | `battle_chara_id` (`costume_id`) | Matching skill IDs | Matching NP IDs |
+| --- | --- | --- | --- |
+| 304800 | 304830 (11), 304840 (12) | `[886450, 887450, 888550]` | `[304801]` |
+| 304800 | 304850 (13) | `[886450, 887450, 888575]` | `[304802]` |
+| 4000100 | 4000130 (11) | `[2516650, 2517450, 2518650]` | `[4000101]` |
+| 800100 | 800140 (12) | `[457000, 459550, 460250, 744450, 2162350]` | `[800105, 800106, 800108]` |
+| 800100 | 800190 (17) | `[2476450, 2550, 133550]` | `[800107, 800108]` |
+| 600710 | 600740 (0) | his 5 skills | `[]` |
 
 ### Failure modes and edge cases
 
@@ -386,7 +416,7 @@ independently: `ascensionAdd.individuality.costume["304830"]` equals
   (docs/fga_data_parser.md, "Not-yet-live entries"). In JP these are six
   entries: Mash's base NP 800100 (Lord Chaldeas), both of Hyde's NPs
   600711/600712, the placeholder NP 106099 and the pending upgrades 2511650
-  (106300) and 2660550 (605300) — the Hyde pair is why his costume lists no
+  (106300) and 2660550 (605300) — the Hyde pair is why his costume has no
   NP, in every region.
 - **Off-slot NPs** (Mash's `num` 8, NP-type-change `97`/`98`) have no gated
   sibling and stay usable everywhere.
@@ -435,9 +465,8 @@ Melusine has costumes to lose.
 - **A self-transform with an ascension** overwrites the stage: the servant is
   afterwards in that ascension, and any costume is left behind. Melusine's
   888550 is usable in costumes 304830/304840 only and lands on ascension 3,
-  which lies outside their `[1, 2]` — she becomes the plain 3rd ascension.
-  That needs no separate field: `Costume.ascensions` and
-  `TransformDetail.ascension` already say it.
+  so she becomes the plain 3rd ascension. `TransformDetail.ascension`
+  determines the destination independently of appearance compatibility.
 - **Ascension `0` keeps the stage**, costume included. For a self-transform
   that is all there is to it.
 - **A cross-form transform** lands on another servant (`target` is not the
@@ -494,7 +523,7 @@ ascension looks (簡易霊衣：妖精騎士ランスロット（第一再臨）
 | NP 304801 (Arts) | `[1,2]` | `[304830, 304840]` | |
 | NP 304802 (Buster) | `[3,4]` | `[304850]` | |
 
-Costumes 304830/304840 are tied to `[1, 2]`, 304850 to `[3, 4]`. Her trait
+Costumes 304830/304840 match `[1]` and `[2]`, 304850 matches `[3, 4]`. Her trait
 overrides agree: the costume's trait list equals that of the matching
 ascensions.
 
@@ -503,9 +532,9 @@ ascensions.
 Mash has no ascension gate at all; her stages differ by *costume kit*: the
 base kit (shield and walls), the Ortinacos kit (オルテナウス), and the Paladin
 kit (パラディーン, which also changes rarity, cost, stats and class passives).
-All nine costumes have `ascensions: []`:
+Filtering her entries by costume gives these nine kits:
 
-| `costume_id` | Costume | `battle_chara_id` | `skill_ids` | `np_ids` |
+| `costume_id` | Costume | `battle_chara_id` | Matching skill IDs | Matching NP IDs |
 | --- | --- | --- | --- | --- |
 | 11 | 常夏の水着 | 800130 | 1000, 2000, 133000, 236000 | 800101, 800104, 800108 |
 | 12 | オルテナウス | 800140 | 457000, 459550, 460250, 744450, 2162350 | 800105, 800106, 800108 |
@@ -550,8 +579,8 @@ Which of the gated servants exist differs by region. JP and CN have all five
 — and CN one more: Typhon Ephemeros 2801100 carries an ascension-gated
 skill-3 variant (2504900, from ascension 3 on) that JP does not have yet;
 TW, KR and NA do not have her at all. The rule needs no special case: her
-costume 2801130 (11) is tied to `[1, 2]` and lists the base kit, exactly like
-Melusine's. TW, KR and NA have only Ptolemaios, Melusine and Mash so far (no
+costume 2801130 (11) keeps the base kit in CN and matches appearance `[1]`.
+TW, KR and NA have only Ptolemaios, Melusine and Mash so far (no
 Elisabeth 306200, no U-Olga Marie 4000100), and NA has seven of Mash's
 fourteen gated entries, TW thirteen.
 
@@ -584,8 +613,10 @@ snake_case names):
 | `Servant.costumes` | `Servant.costumes = 12` | the servant has no costumes |
 | `Costume.battle_chara_id` | `Costume.battle_chara_id = 1` | — |
 | `Costume.costume_id` | `Costume.costume_id = 2` | 0 = the lore export lists no costume for the asset |
-| `Costume.ascensions` | `Costume.ascensions = 3` | the costume is tied to no ascension |
-| `Costume.skill_ids`, `.np_ids` | `Costume.skill_ids = 4`, `.np_ids = 5` | nothing of the kit is usable in it |
+| `Costume.ascensions` | `Costume.ascensions = 3` | no ascension gates or no ascension with the same gated kit |
+| `Costume.skill_ids` | `Costume.skill_ids = 4` | no usable skills |
+| `Costume.np_ids` | `Costume.np_ids = 5` | no usable NPs |
+| `Costume.appearance_ascensions` | `Costume.appearance_ascensions = 6` | no verified matching face; keep the selected ascension |
 | `ScriptFunction.transform` | `ScriptFunction.transform = 6` (optional) | the function carries no transform detail |
 | `TransformDetail.target`, `.ascension` | `TransformDetail.target = 1`, `.ascension = 2` | `ascension` 0 = the transform keeps the stage |
 | `NoblePhantasm.targets` | `NoblePhantasm.targets = 5` | not a transform NP |
@@ -596,6 +627,24 @@ A gate reads `{"costume": null, "ascension": 3}` or
 
 ## Consumer guide
 
+Keep the selected base ascension and optional costume key together in the
+editor. Use the active form's `assets.faces.ascension` keys for plain choices
+and its `costumes` for dressed choices. List each costume once.
+
+| Edit | Base ascension | Equipped costume |
+| --- | --- | --- |
+| Choose a plain ascension with no costume | Selected key | None |
+| Choose costume `100230` with `[]` | Keep current | `100230` |
+| Choose `304840` with `[2]` | 2 | `304840` |
+| Choose `304850` with `[3, 4]` | Keep 3 or 4, otherwise 3 | `304850` |
+| Manually choose an ascension while dressed | Selected key | Keep if the list is empty or includes the key; otherwise clear |
+| Clear costume | Keep current | None |
+
+Save the base separately when equipped. For example, equipping `304850` at
+4, saving, reopening and removing the costume should restore face 4. Editing
+only the base under a compatible costume preserves the costume's skills and
+NP. A manual ascension edit never selects another costume automatically.
+
 A stage is one value: an ascension key (`1`–`4`) or a `battle_chara_id`.
 An entry is usable in it when the stage appears in the entry's `ascensions`
 or `costumes`:
@@ -605,13 +654,15 @@ def usable(entries, stage):
     key = "ascensions" if stage <= 4 else "costumes"
     return [entry for entry in entries if stage in entry[key]]
 
-melusine["skills"] = usable(melusine["skills"], 304830)   # -> 886450, 887450, 888550
+skills = usable(melusine["skills"], 304830)   # -> 886450, 887450, 888550
 ```
 
-Starting from a costume instead, `Servant.costumes` gives the same answer
-without scanning: find the `Costume` whose `battle_chara_id` is the stage and
-read its `skill_ids` / `np_ids`; its `ascensions` tells which ascensions behave
-like it.
+For a costume, read `skill_ids` and `np_ids` directly or pass its
+`battle_chara_id` to `usable()` to get the full entries. Always resolve
+from the original servant. For a battle editor assuming all skills are
+unlocked, use the per-slot `locked` gates for plain-stage skills.
+`Skill.ascensions` also includes leveling thresholds and can hide a
+transform skill at an early appearance. See the example below.
 
 A transform moves the stage:
 
@@ -788,10 +839,8 @@ hide these":
 | 4000100 | `0,1,2` | 1: 2512650 · 2: 2513450 · 3: 2514650 | — |
 | 4000100 | `3,4` | 1: 2516650 · 2: 2517450 · 3: 2518650 | — |
 
-What is left after the hides is the stage's kit. That is the form tie,
-curated by hand — the same grouping `Costume.ascensions` derives from the
-gates (see "Where Laplace and this parser differ" for the few cells where the
-two do not match).
+What is left after the hides is the stage's kit. The parser derives stage
+availability from gates (see "Where Laplace and this parser differ").
 
 **Preselection.** `PlayerSvtData.updateRankUps` (`user.dart:219-283`) picks
 the active skill of each slot and the NP for the current stage: the *last*
@@ -961,8 +1010,8 @@ swaps replace the whole `QuestEnemy` (`shift`, `skillShift`, `changeServant`,
 | `limitCount` = `battleCharaId` | the key of `assets.faces.costume`, `Costume.battle_chara_id` |
 | small costume id (`condNum`, `profile.costume[].id`) | `Costume.costume_id`, `SkillLocked.costume` |
 | `faces.ascension.keys` and `faces.costume.keys` | the same two key sets, verbatim |
-| `getShownSkills` / `getShownTds` | the entries whose `ascensions` or `costumes` contain the stage; per costume also `Costume.skill_ids` / `np_ids` |
-| `svtLimitHides` rows (`limits`) | `Skill.locked` resolved by `_resolve_stages`; the grouping is `Costume.ascensions` |
+| `getShownSkills` / `getShownTds` | the entries whose `ascensions` or `costumes` contain the stage |
+| `svtLimitHides` rows (`limits`) | `Skill.locked` and `NoblePhantasm.locked` resolved by `_resolve_stages` |
 | `updateRankUps` (the `.last` entry) | not modelled — the consumer picks; entries keep Atlas order |
 | `transformAlly` with `SetLimitCount` | `TransformDetail.ascension` on the `transform` function (0 = kept) |
 | pre-battle `saveTransform` switch | `Servant.alternate_forms_id` |
@@ -970,7 +1019,7 @@ swaps replace the whole `QuestEnemy` (`shift`, `skillShift`, `changeServant`,
 
 A Laplace-style consumer written against `servant_data` needs one stage value
 — an ascension key or a `battle_chara_id` — and nothing else: filter `skills`
-and `nps` by it, or read a costume's kit directly.
+and `nps` by it.
 
 ### Where Laplace and this parser differ
 
@@ -996,8 +1045,8 @@ and `nps` by it, or read a costume's kit directly.
     NP 800196 and neither skill.
 - **Unlock thresholds.** Laplace never checks `condLimitCount` in battle;
   the parser records it in `ascensions`.
-- **Look ascension.** Neither knows which ascension look a costume
-  reproduces.
+- **Look ascension.** The parser exports verified matches in
+  `Costume.appearance_ascensions`.
 - **After a transform,** Laplace's stats and passives skip the stage
   overwrites; `servant_data` carries no stats at all.
 
@@ -1006,23 +1055,23 @@ and `nps` by it, or read a costume's kit directly.
 The queries used for this document, run against the parser's outputs:
 
 ```bash
-# every costume tied to an ascension
-jq -c '.[] | .id as $id | .costumes[] | select(.ascensions != [])
-  | {servant: $id, battle_chara_id, costume_id, ascensions}' servant_data.json
+# every costume with verified appearance keys
+jq -c '.[] | .id as $id | .costumes[] | select(.appearance_ascensions != [])
+  | {servant: $id, battle_chara_id, costume_id, appearance_ascensions}' servant_data.json
 
 # one costume's kit
-jq '.[] | select(.id == 800100) | .costumes[]
-  | select(.battle_chara_id == 800190)' servant_data.json
+jq '.[] | select(.id == 800100) | .costumes[] | select(.battle_chara_id == 800190)
+  | {ascensions, skill_ids, np_ids}' servant_data.json
 
 # every skill transform and where its skill is usable
 jq -r '.[] | .id as $id | .skills[] | . as $s | .functions[] | select(.transform)
   | "\($id)\t\($s.id)\t-> \(.transform.target) ascension \(.transform.ascension)\t\($s.ascensions)\t\($s.costumes)"' servant_data.json
 
-# consistency: each costume's kit equals the entries listing it (prints nothing)
+# consistency: every matching appearance has a face asset (prints nothing)
 jq -r '.[] | . as $s | .costumes[] | . as $c
-  | select($c.skill_ids != [$s.skills[] | select(.costumes | index($c.battle_chara_id)) | .id]
-        or $c.np_ids    != [$s.nps[]    | select(.costumes | index($c.battle_chara_id)) | .id])
-  | $s.id' servant_data.json
+  | .appearance_ascensions[] | tostring as $key
+  | select($s.assets.faces.ascension[$key] == null)
+  | [$s.id, $c.battle_chara_id, $key]' servant_data.json
 ```
 
 ## Related reading

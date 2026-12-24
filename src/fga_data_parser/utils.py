@@ -1,6 +1,10 @@
 import logging
 import time
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
+from shutil import copy2
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import httpx
@@ -14,7 +18,40 @@ RETRY_DELAY_SECONDS = 1
 HTTP_TIMEOUT = httpx.Timeout(30.0)
 
 
-def download_data(file_path: Path, url: str, *, force: bool = False) -> Path:
+@contextmanager
+def staged_cache(directory: Path) -> Iterator[Path]:
+    """Promote staged inputs and outputs together, rolling back failed replacements."""
+    with TemporaryDirectory(dir=directory) as tmp:
+        staging = Path(tmp) / "new"
+        staging.mkdir()
+        yield staging
+
+        with ExitStack() as rollback:
+            for source in sorted(staging.iterdir()):
+                target = directory / source.name
+                if target.exists():
+                    # Keep the old file readable until the atomic replacement.
+                    backup = Path(tmp) / target.name
+                    try:
+                        backup.hardlink_to(target)
+                    except OSError:
+                        # Some output volumes do not support hard links.
+                        copy2(target, backup)
+                    source.replace(target)
+                    rollback.callback(backup.replace, target)
+                else:
+                    source.replace(target)
+                    rollback.callback(target.unlink, missing_ok=True)
+            rollback.pop_all()
+
+
+def download_data(
+    file_path: Path,
+    url: str,
+    *,
+    force: bool = False,
+    check_error: Callable[[httpx.Response], None] | None = None,
+) -> Path:
     """Download url to file_path unless a cached copy exists (or force is set).
 
     The response is streamed to a temp file and renamed into place, so an
@@ -29,6 +66,8 @@ def download_data(file_path: Path, url: str, *, force: bool = False) -> Path:
     for attempt in range(1, RETRY_ATTEMPTS + 1):
         try:
             with httpx.stream("GET", url, timeout=HTTP_TIMEOUT) as response:
+                if check_error and response.is_error:
+                    check_error(response)
                 response.raise_for_status()
                 with tmp_path.open("wb") as f:
                     for chunk in response.iter_bytes():

@@ -19,9 +19,24 @@ This downloads the raw servant, mystic code, and craft essence data for all
 game regions (JP, CN, TW, KR, NA) and caches it next to the generated files.
 JP servants come from the lore export, which is the plain servant export plus
 each servant's profile; it also links costume ids to costume assets for every
-region, so each servant's `costumes` carry their ascension tie and the skill
-and NP ids usable in them. It writes (JSON for humans, protobuf for
-applications):
+region. Each costume carries `battle_chara_id`, `costume_id`, and three
+lists describing its abilities: `skill_ids`, `np_ids`, and the `ascensions`
+that share its gated skills and NPs.
+
+An editor can offer three kinds of appearance choices:
+
+| Choice | Source | Selection |
+| --- | --- | --- |
+| Plain ascension | `assets.faces.ascension` keys | Use the chosen face. |
+| Costume without a verified restriction | `appearance_ascensions: []` | Keep the current ascension. |
+| Costume with compatible ascensions | e.g. `appearance_ascensions: [3, 4]` | Keep 3 or 4 if selected; otherwise switch to 3. |
+
+While equipped, the costume supplies its own face, skills and NP. Remember the
+underlying ascension for removal. Mélusine's costumes 304830 and 304840 share
+skills but match `[1]` and `[2]` respectively. See the
+[selection rules](docs/ascension_and_costume.md#consumer-guide).
+
+It writes (JSON for humans, protobuf for applications):
 
 - `servant_data.json` / `servant_data.pb`
 - `mystic_code_data.json` / `mystic_code_data.pb`
@@ -30,6 +45,11 @@ applications):
 JP keeps the primary file names and the `.pb` outputs. The other regions write
 suffixed JSON only (e.g. `servant_data.na.json`), which the translation step
 cross-references for official per-region text.
+
+Each successful servant build overwrites the requested outputs. Existing
+`servant_data.json` files are never parsed. The parser caches JP lore and raw
+costume evidence once for all regions. Use `--force` to refresh the inputs.
+If validation or serialization fails, the previous servant files stay in place.
 
 The protobuf messages are defined in `protos/fga_data_parser/*.proto`; the
 `.pb` files contain a `ServantList` / `MysticCodeList` / `CraftEssenceList`

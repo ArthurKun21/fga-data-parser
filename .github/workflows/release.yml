@@ -24,6 +24,7 @@ jobs:
         nice_mystic_code*.json
         nice_equip*.json
         nice_servant*.json
+        raw_costumes_jp_v1_*.json
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -58,7 +59,7 @@ jobs:
         uses: actions/cache@v6.1.0
         with:
           path: ${{ env.DATA_FILES }}
-          key: data-nice-v1-${{ steps.bucket.outputs.b }}
+          key: data-nice-v2-${{ steps.bucket.outputs.b }}
 
       - name: Parse data
         run: uv run fga-data-parser

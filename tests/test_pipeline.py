@@ -3,6 +3,7 @@ from typing import Any
 
 import pytest
 
+from fga_data_parser.costume import resolve_appearances
 from fga_data_parser.craft_essence import CraftEssenceAssets, CraftEssenceSkill
 from fga_data_parser.enums import (
     CardType,
@@ -211,7 +212,7 @@ def _stages(entries: list[Skill]) -> list[tuple[int, list[int], list[int]]]:
     return [(entry.id, entry.ascensions, entry.costumes) for entry in entries]
 
 
-def _costumes(servant: Servant) -> list[tuple[int, int, list[int], list[int], list[int]]]:
+def _costume_kits(servant: Servant) -> list[tuple[int, int, list[int], list[int], list[int]]]:
     return [
         (
             costume.battle_chara_id,
@@ -766,10 +767,104 @@ def test_ascension_gated_kit_replaces_the_base_kit() -> None:
         (6, [3, 4], []),
     ]
     # Both costumes keep the base kit, the one of the 1st and 2nd ascensions.
-    assert _costumes(servant) == [
+    assert _costume_kits(servant) == [
         (100120, 12, [1, 2], [1, 2, 3], [100101]),
         (100130, 13, [1, 2], [1, 2, 3], [100101]),
     ]
+
+
+@pytest.mark.parametrize("region", ["JP", "NA"])
+def test_plain_unrestricted_and_restricted_stages(region):
+    # Two looks share a kit; a third costume changes its kit independently.
+    owner = 999100
+    ids = {11: 999130, 12: 999140, 13: 999150, 14: 999160}
+    raw = stage_servant(id=owner, skills=[stage_skill(1, 3), stage_skill(2, 3, gates=[3, 13])])
+    faces = raw["extraAssets"]["faces"]
+    faces["costume"] = {str(asset): "costume" for asset in reversed(ids.values())}
+    appearances = resolve_appearances(owner, ids, {}, {11: 1, 12: 2, 13: 3, 14: None})
+    (servant,) = build_servants(
+        [raw], region=region, costume_ids={owner: ids}, appearances=appearances
+    )
+    assert servant.assets.faces.ascension == faces["ascension"]
+    assert [c.appearance_ascensions for c in servant.costumes] == [[1], [2], [3, 4], []]
+    assert _costume_kits(servant) == [
+        (999130, 11, [1, 2], [1], [100101]),
+        (999140, 12, [1, 2], [1], [100101]),
+        (999150, 13, [3, 4], [2], [100101]),
+        (999160, 14, [1, 2], [1], [100101]),
+    ]
+
+
+def test_reference_inherits_only_appearance():
+    raw = stage_servant(skills=[stage_skill(1, 1), stage_skill(2, 1, gates=[13])])
+    appearances = resolve_appearances(100100, COSTUME_IDS[100100], {}, {12: 3, 13: 12})
+    (servant,) = build_servants([raw], costume_ids=COSTUME_IDS, appearances=appearances)
+    assert [c.appearance_ascensions for c in servant.costumes] == [[3, 4], [3, 4]]
+    assert _costume_kits(servant) == [
+        (100120, 12, [], [1], [100101]),
+        (100130, 13, [], [2], [100101]),
+    ]
+
+
+@pytest.mark.parametrize("raw", [stage_servant(), make_servant()])
+@pytest.mark.parametrize("region", ["JP", "NA"])
+def test_duplicate_owners(raw, region):
+    with pytest.raises(ValueError, match="duplicate id"):
+        build_servants([raw, raw], region=region)
+
+
+def test_empty_playable_jp_catalog_is_invalid():
+    with pytest.raises(ValueError, match="no playable servants"):
+        build_servants([make_servant(type="enemy")])
+    assert build_servants([], region="NA") == []
+
+
+def test_appearance_independent_of_regional_gates() -> None:
+    ids = COSTUME_IDS[100100]
+    raw = stage_servant(skills=[stage_skill(1, 3), stage_skill(2, 3, gates=[3, 13])])
+    appearances = resolve_appearances(100100, ids, {}, {12: 3, 13: 3})
+    (servant,) = build_servants(
+        [raw], region="NA", costume_ids=COSTUME_IDS, appearances=appearances
+    )
+    assert _costume_kits(servant) == [
+        (100120, 12, [1, 2], [1], [100101]),
+        (100130, 13, [3, 4], [2], [100101]),
+    ]
+    assert [c.appearance_ascensions for c in servant.costumes] == [[3, 4], [3, 4]]
+    assert _stages(servant.skills) == [(1, [1, 2], [100120]), (2, [3, 4], [100130])]
+    assert servant.nps[0].costumes == [100120, 100130]
+
+
+def test_costume_kit_falls_back_to_all_stages_without_faces() -> None:
+    raw = stage_servant(skills=[stage_skill(1, 3), stage_skill(2, 3, gates=[3, 13])])
+    del raw["extraAssets"]["faces"]["ascension"]
+    appearances = resolve_appearances(100100, COSTUME_IDS[100100], {}, {12: 1, 13: 3})
+    (servant,) = build_servants([raw], costume_ids=COSTUME_IDS, appearances=appearances)
+    assert [c.ascensions for c in servant.costumes] == [[1, 2], [3, 4]]
+    assert [c.appearance_ascensions for c in servant.costumes] == [[], []]
+
+
+@pytest.mark.parametrize(
+    ("keys", "expected"),
+    [(None, []), ([], []), ([1, 2], []), ([1, 2, 3], [3]), ([4], [4]), ([1, 2, 3, 4], [3, 4])],
+)
+def test_appearance_requires_actual_face_keys(keys, expected, caplog):
+    raw = stage_servant(skills=[stage_skill(1, 3)])
+    appearances = resolve_appearances(100100, COSTUME_IDS[100100], {}, {12: None, 13: 3})
+    faces = raw["extraAssets"]["faces"]
+    if keys is None:
+        del faces["ascension"]
+    else:
+        faces["ascension"] = {str(k): "face" for k in keys}
+    (servant,) = build_servants([raw], costume_ids=COSTUME_IDS, appearances=appearances)
+    assert [c.appearance_ascensions for c in servant.costumes] == [[], expected]
+    assert servant.skills[0].ascensions == servant.nps[0].ascensions == (keys or [1, 2, 3, 4])
+    assert servant.skills[0].costumes == [100120, 100130]
+    assert ("asset 100130: no face stage" in caplog.text) == (not expected)
+    assert "asset 100120: no face stage" not in caplog.text
+    del faces["costume"]
+    (servant,) = build_servants([raw], costume_ids=COSTUME_IDS, appearances=appearances)
+    assert servant.costumes == []
 
 
 def test_ascension_and_costume_gates_combine() -> None:
@@ -783,7 +878,7 @@ def test_ascension_and_costume_gates_combine() -> None:
     assert _stages(servant.skills) == [(1, [], [100120]), (2, [3, 4], [100130])]
     # Costume 12 has the kit of the 1st/2nd ascensions, the dragon costume that
     # of the 3rd/4th.
-    assert _costumes(servant) == [
+    assert _costume_kits(servant) == [
         (100120, 12, [1, 2], [1], [100101]),
         (100130, 13, [3, 4], [2], [100101]),
     ]
@@ -864,8 +959,7 @@ def test_costume_gated_kit_replaces_the_base_kit_in_that_costume() -> None:
         # Costumes sit at the final ascension, so unlock thresholds do not apply.
         (4, [], [100120]),
     ]
-    # Kits swap between costumes, so no ascension shares any costume's kit.
-    assert _costumes(servant) == [
+    assert _costume_kits(servant) == [
         (100110, 11, [], [1], [100101]),
         (100120, 12, [], [2, 4], [100101]),
         (100130, 13, [], [3], [100101]),
@@ -902,6 +996,10 @@ def test_np_ascension_gates_replace_the_base_np() -> None:
         (2, [3, 4], []),
         (3, [3, 4], []),
     ]
+    assert _costume_kits(servant) == [
+        (100120, 12, [1, 2], [], [1]),
+        (100130, 13, [1, 2], [], [1]),
+    ]
 
 
 def test_np_costume_gates_replace_the_base_np() -> None:
@@ -927,7 +1025,7 @@ def test_np_costume_gates_replace_the_base_np() -> None:
         (2, [], [100120, 100130]),
         (3, [1, 2, 3, 4], [100120, 100130]),
     ]
-    assert _costumes(servant) == [
+    assert _costume_kits(servant) == [
         (100120, 12, [], [], [2, 3]),
         (100130, 13, [], [], [2, 3]),
     ]
@@ -964,6 +1062,25 @@ def test_unknown_ascension_asset_key_raises() -> None:
         build_servants([raw_servant])
 
 
+@pytest.mark.parametrize("key", ["0", "01", "-1", "+1", "1 ", "\uff11", "5", 1])
+def test_invalid_ascension_face_keys_rejected_even_without_entries(key):
+    raw = stage_servant(noblePhantasms=[])
+    raw["extraAssets"]["faces"]["ascension"][key] = "invalid"
+    with pytest.raises(ValueError, match="Servant 100100: Unknown ascension"):
+        build_servants([raw])
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["0", "4", "0100120", "-123", "+123", "123 ", "\uff11\uff12\uff13", "", "2147483648", 123],
+)
+def test_invalid_costume_face_keys_rejected_before_normalization(key):
+    raw = stage_servant()
+    raw["extraAssets"]["faces"]["costume"][key] = "invalid"
+    with pytest.raises(ValueError, match="Servant 100100: invalid costume face key"):
+        build_servants([raw], region="NA")
+
+
 def test_costume_gate_without_costume_assets_raises() -> None:
     gated_skill = stage_skill(1, 1, gates=[12])
 
@@ -982,36 +1099,31 @@ def test_costume_assets_unknown_to_the_lore_export_stay_usable() -> None:
 
     assert servant.skills[0].costumes == [100120, 100130]
     # With no lore entry there is no costume id either.
-    assert _costumes(servant) == [
+    assert _costume_kits(servant) == [
         (100120, 0, [], [1], [100101]),
         (100130, 0, [], [1], [100101]),
     ]
 
 
-def test_costumes_list_their_kit() -> None:
-    # Without a gate the kit does not depend on the ascension: both costumes
-    # stay untied and list every skill and NP.
+def test_ungated_entries_available_in_every_costume() -> None:
     (servant,) = build_servants(
         [stage_servant(skills=[stage_skill(1, 1), stage_skill(2, 2)])], costume_ids=COSTUME_IDS
     )
 
-    assert _costumes(servant) == [
+    assert _costume_kits(servant) == [
         (100120, 12, [], [1, 2], [100101]),
         (100130, 13, [], [1, 2], [100101]),
     ]
 
 
-def test_costume_tie_ignores_unlock_thresholds() -> None:
-    # The gated skill only unlocks at the final ascension, yet ascension 3 is
-    # still the costume's form: costumes sit at the final ascension, so only
-    # the gate decides.
+def test_costume_availability_ignores_unlock_thresholds() -> None:
     base = stage_skill(1, 3, cond_limit_count=3)
     gated = stage_skill(2, 3, cond_limit_count=4, gates=[3, 13])
 
     (servant,) = build_servants([stage_servant(skills=[base, gated])], costume_ids=COSTUME_IDS)
 
     assert _stages(servant.skills) == [(1, [], [100120]), (2, [4], [100130])]
-    assert _costumes(servant) == [
+    assert _costume_kits(servant) == [
         (100120, 12, [1, 2], [1], [100101]),
         (100130, 13, [3, 4], [2], [100101]),
     ]
@@ -1031,8 +1143,8 @@ def test_builds_costume_ids() -> None:
             "id": 800100,
             "profile": {
                 "costume": {
-                    "800140": {"id": 12, "battleCharaId": 800140},
-                    "800150": {"id": 13, "battleCharaId": 800150},
+                    "800140": {"id": 12, "battleCharaId": 800140, "name": "衣装"},
+                    "800150": {"id": 13, "battleCharaId": 800150, "name": "衣装2"},
                 }
             },
         },

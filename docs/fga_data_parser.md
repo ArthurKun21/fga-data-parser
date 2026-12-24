@@ -32,6 +32,26 @@ asset to its costume id for all regions (see docs/ascension_and_costume.md) —
 costume ids are region-independent master data and JP is the superset — so it
 is downloaded once per run and reused everywhere.
 
+`costume_source.py` also requests `/raw/JP/servant/search?type=…&className=…`
+for playable owners with profile or face costumes, including Mash and
+unnumbered forms. Capped or unsupported searches and missing owners or rows
+fall back to `/raw/JP/servant/{svtId}`. The parser caches the relevant rows
+as `raw_costumes_jp_v1_*.json` in `--output-dir`. A warm run works offline;
+`--force` refreshes these inputs together with lore. Even `--regions NA`
+uses JP evidence once, while retaining NA faces, skills and NPs.
+
+When rebuilding a cached group offline, the loader can reuse complete
+individual records. Once a search goes to Atlas, every missing or partial
+owner needs a fresh direct response. A complete fresh result also updates
+any individual cache for that owner. An unexplained raw costume ID alongside
+an unregistered face triggers a direct lookup; unresolved ambiguity fails
+the build. An asset-only form with an empty raw list is valid.
+
+Acquisition failures, missing registered rows, broken or cyclic references,
+invalid bases and contradictory titles stop generation. Check the owner,
+costume and asset in the diagnostic against JP lore and raw rows. Refresh
+stale caches with `--force`. See [appearance rules](ascension_and_costume.md#costume-appearance).
+
 ## Atlas data-format knowledge (hard-won, do not re-derive)
 
 ### Noble Phantasm card encoding changed to numeric IDs
@@ -117,9 +137,14 @@ each stage changes:
   gates; `condNum` 0–4 is an ascension, 11+ a costume id) and the resolved
   `ascensions` / `costumes` the entry is usable in. A gated kit replaces the
   base kit in its slot from its ascension on, or in its costume.
-- `Servant.costumes` carries, per costume, its asset key, its Atlas costume id
-  (the link lives only in the lore export), the ascensions it shares its kit
-  with, and the skill and NP ids usable in it.
+- `Servant.costumes` carries the asset key, Atlas costume id, usable skill
+  and NP IDs, and ascensions sharing the same gated skills and NPs.
+  `appearance_ascensions` separately lists matching face
+  keys in ascending order. Missing face assets give an empty list even where
+  skill and NP resolution falls back to all four stages. JSON always
+  includes the list, even when empty. Old readers ignore protobuf field 6;
+  old data decodes with `[]`. Use the first reviewed release tag with this
+  field to distinguish a legacy cache from an unclassified costume.
 - A `transformServant` function records its target id and the ascension it
   lands on (`TransformDetail.ascension`, 0 = kept); a costume is left behind
   unless the ascension is kept. Self-transforms are ascension swaps, other
@@ -195,18 +220,17 @@ API's `app/tasks.py`): the plain file is the lore model serialized with
   the 96.2 MB file, 23.1 MB of it voice lines. The parser reads `costume`
   (41.6 KB) and nothing else from it.
 
-**So JP reads only the lore export.** It has to be downloaded anyway for the
+**JP uses lore for the servant export.** It has to be downloaded anyway for the
 costume ids every region is resolved with, and it carries the servants too, so
 the CLI takes JP's servants from it and never downloads `nice_servant.json`
-for JP (`cli._load_lore`): one download and one parse serve both uses, and
-JP's servants and the costume ids cannot disagree. A cold run downloads,
-parses and caches 96.2 MB of JP servant data instead of 166.2 MB (−42 %). The
+for JP (`cli._parse_servants`): one download and one parse serve both uses, and
+JP's servants and the costume ids cannot disagree. The raw costume queries
+are separate from these exports. The
 other regions keep `nice_servant.{region}.json` — a lore export would only
 add data they do not use.
 
-- JP's servants are built inside the lore loader and handed to
-  `_parse_region` prebuilt, so the raw document is released before any other
-  region is parsed, whatever the `--regions` order.
+- JP's servants are built and serialized first so the raw document is
+  released before any other region is parsed, whatever the `--regions` order.
 - They are built only when JP is among the requested regions, so
   `--regions NA` still sidesteps a JP-only strict-parse failure.
 - `profile` is dropped from the raw servants once the costume map exists, so
@@ -264,13 +288,13 @@ run on both exports.
   can be usable in the *lower* ascensions only (U-Olga Marie), and they are
   shared by `NoblePhantasm` because the same gates swap NPs (Melusine's dragon
   NP is Buster where the base one is Arts).
-- **`Servant.costumes` is the costume-side view** of
-  `Skill`/`NoblePhantasm.costumes`: a `Costume` message per `faces.costume` key
-  holding the asset key, the Atlas costume id, the ascensions the costume
-  shares its kit with, and the ids of the skills/NPs usable in it. The id lists
-  are named `skill_ids` / `np_ids` to tell them from the message-typed
-  `Servant.skills` / `nps`; `costume_id` is a plain `int32` whose 0 means "no
-  costume in the lore export", like the unset side of `SkillLocked`.
+- **`Servant.costumes`** contains one `Costume` per `faces.costume` key.
+  `battle_chara_id` (1) is that key, `costume_id` (2) is the Atlas ID or
+  zero for an unregistered asset. `ascensions` (3) lists stages with the
+  same gated skills and NPs, ignoring unlock thresholds. It is empty when
+  no ascension gate exists or no stage matches. `skill_ids` (4) and
+  `np_ids` (5) list the entries whose `costumes` include the asset key, in
+  servant order. `appearance_ascensions` (6) describes the look.
 - **NPs carry Atlas' resolved `detail`** (level-dependent values already
   filled in; the raw `unmodifiedDetail` keeps the `[{0}]` placeholders and is
   not emitted), mirroring the skill field.
@@ -310,15 +334,34 @@ run on both exports.
 - **Costume names**: `profile.costume` in the lore export also has each
   costume's `name`/`shortName`; emitting them would feed the translation table
   with new strings, so they are left out until FGA needs them.
-- **Costume overwrites and the ascension look**: `ascensionAdd` carries
+- **Costume overwrites**: `ascensionAdd` carries
   per-costume overrides — Mash's Paladin costumes (17/19/20) change rarity,
   cost, ATK/HP and class passives — keyed by the small costume id
   (`Costume.costume_id`), while `individuality`, `voicePrefix` and `attribute`
-  use `battleCharaId`. Which ascension *look* a costume reproduces exists only
-  in the raw `mstSvtCostume.script.supportBaseLimitCount`, which the Atlas API
-  does not serve.
+  use `battleCharaId`.
 - **Servant profile data**: beyond the costume names, the JP lore export
   carries each servant's `cv`, `illustrator`, `stats`, `comments` and voice
   lines under `profile`; none of it is emitted.
 - **Command codes / other entity types** ( Atlas also exports
   `nice_command_code.json`) would follow the same pattern if needed.
+
+## Servant output replacement and release review
+
+The CLI validates the current catalog on every run. `servant_data.json` is
+output only. A successful run replaces the requested servant files even if an
+old file is unreadable, uses an earlier schema or contains different appearance
+associations. A regional-only refresh can update shared JP evidence; the next
+JP build uses that evidence without consulting previous output.
+
+`cli._parse_servants` stages refreshed lore, raw rows, regional exports and
+generated servant JSON and protobuf under `--output-dir`. All requested
+regions must finish validation and serialization before promotion. Each
+replacement is atomic; a failed replacement rolls back earlier ones. Process
+termination during promotion can still leave a mixed set of files. Mystic
+codes, craft essences and translations are generated separately.
+
+Empty playable JP catalogs fail even on the first run. Raw caches are
+excluded from release assets. After publication,
+record the first tag with field 6 for Preview, verify the four assets and
+decode `servant_data.pb` with both schemas. Match the `Costume` message
+while retaining each repository's own `common.proto` import path.

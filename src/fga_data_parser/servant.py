@@ -54,14 +54,12 @@ class Costume(Model):
     # Atlas costume id (11+), the costume side of SkillLocked; 0 for costume assets the
     # lore export lists no costume for (Hyde shares Jekyll's costume).
     costume_id: int
-    # Ascensions in which the same gated skills and NPs are usable as in the costume. Empty
-    # when the servant's kit does not change with the ascension, or no ascension has the
-    # costume's kit.
+    # Ascensions sharing the costume's gated skills and NPs, independent of its look.
     ascensions: list[int]
-    # Ids of the servant's skills and noble Phantasms usable in the costume, in servant
-    # order.
     skill_ids: list[int]
     np_ids: list[int]
+    # Compatible face keys only. An empty list leaves the selected ascension unchanged.
+    appearance_ascensions: list[int] = Field(default_factory=list)
 
 
 class Servant(Model):

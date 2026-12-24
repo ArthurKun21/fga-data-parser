@@ -591,7 +591,7 @@ def test_collection_number_fallback_for_id_drift(tmp_path) -> None:
         _dumps(
             [
                 # NA still hosts collection 7 under the older id 200.
-                servant(100, 7, "改名前"),
+                {**servant(100, 7, "改名前"), "costumes": [{"appearance_ascensions": [3, 4]}]},
                 # The shared id pairs despite differing collection numbers.
                 servant(104, 9, "先着順"),
                 # Unnumbered servants must never pair on collection_no 0.
@@ -612,6 +612,7 @@ def test_collection_number_fallback_for_id_drift(tmp_path) -> None:
     entries = build_atlas_entries(data_dir)
 
     assert entries["改名前"] == {"na": "Renamed"}
+    assert {"3", "4"}.isdisjoint(collect_used_texts(data_dir))
     assert entries["先着順"] == {"na": "Same Id Different Number"}
     assert "無番号" not in entries
 

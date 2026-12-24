@@ -73,6 +73,7 @@ def _costume_message(costume: Costume) -> servant_pb2.Costume:
         ascensions=costume.ascensions,
         skill_ids=costume.skill_ids,
         np_ids=costume.np_ids,
+        appearance_ascensions=costume.appearance_ascensions,
     )
 
 
