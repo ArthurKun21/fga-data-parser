@@ -6,7 +6,8 @@
 - **Prerequisite for shipping:** a reviewed `ArthurKun21/fga-data` release containing
   `Costume.appearance_ascensions` and the first release tag with that field.
 
-This extends [Servant ascensions, costumes and transformations](servant-ascensions-costumes-and-transformations.md).
+This extends the [servant stage model](../docs/ascension_and_costume.md).
+Application paths below are relative to the FGA Preview repository.
 Keep the existing editor replay and skill selection behavior. Leave the `scripts` module,
 game automation, screen recognition, command syntax and Preferred Support matching unchanged.
 
@@ -29,26 +30,34 @@ game automation, screen recognition, command syntax and Preferred Support matchi
 
 The parser owns classification for all servants, including future releases. Implement and
 validate the producer plan first. FGA can develop against synthetic fixtures in parallel.
-Mirror this addition inside `Costume` in [servant.proto](../data/src/commonMain/proto/servant.proto):
+Mirror the parser's [Costume schema](../protos/fga_data_parser/servant.proto)
+in `data/src/commonMain/proto/servant.proto`:
 
 ```proto
-repeated int32 appearance_ascensions = 6;
+message Costume {
+  reserved 3, 4, 5;
+  reserved "ascensions", "skill_ids", "np_ids";
+  int32 battle_chara_id = 1;
+  int32 costume_id = 2;
+  repeated int32 appearance_ascensions = 6;
+}
 ```
 
-Both repositories currently agree on `Costume` fields 1–5. Preserve FGA's local
+Remove the retired properties from FGA's costume mapping. Preserve FGA's local
 `import "common.proto";` when mirroring the field. The parser uses a different import root.
 
 | Field | Meaning and use |
 | --- | --- |
 | `battle_chara_id` (1) | Effective costume key for the portrait, skill and NP lookups. |
 | `costume_id` (2) | Small ID scoped to its servant. Used for labels and raw gates. |
-| `ascensions` (3) | Ascensions with the same gated skills and NPs. Keep this existing meaning. |
-| `skill_ids` (4), `np_ids` (5) | Versions available while wearing the costume. |
 | `appearance_ascensions` (6) | Sorted, distinct compatible portrait keys in `1..4`. `[]` means no forced switch. |
 
-The current two early Mélusine costumes both have `ascensions = [1, 2]` but depict different
-ascensions. Mash's costumes can have `ascensions = []` and still have a specific appearance.
-Never derive field 6 from field 3, translated names, ID arithmetic, trait equality or image URLs.
+Filter the original skills and NPs by the effective stage: use each entry's `costumes`
+for a costume asset and `ascensions` for a plain stage. Preserve order and all eligible
+upgrades. Readers expecting the retired lists see empty values on new data. Verify this
+migration before shipping. Mélusine's two early costumes share skills and have distinct
+appearances. Never derive field 6 from old field 3, translated names, ID arithmetic,
+trait equality or image URLs.
 No runtime Atlas API calls or servant-specific compatibility table in the app.
 
 ### 1. Load appearance metadata in `data`
@@ -76,7 +85,7 @@ No runtime Atlas API calls or servant-specific compatibility table in the app.
 
 Keep the existing `BattleScriptServantProto.stage` (field 3) as the effective appearance,
 and `startingFormId` (field 4) as the optional alternate servant. In
-[battle_common.proto](../data/src/commonMain/proto/battle_common.proto), add a field to
+`data/src/commonMain/proto/battle_common.proto`, add a field to
 `BattleScriptServantProto` after confirming tag 5 is still free:
 
 ```proto
@@ -143,7 +152,7 @@ distinguish those intents.
 | Base 4 with `304850`, save, reopen and clear | Base 4 and its distinct portrait return. Switching 3 ↔ 4 while equipped retains the costume. |
 | `304840` equipped, manually choose ascension 1 | Clear the costume; use plain 1. Do not select `304830`. |
 | Record skill 3 in either early Mélusine costume | History shows the original appearance. The next action sees plain 3 and the Buster NP. Deleting the skill restores the exact costume. |
-| U-Olga Marie `4000100`, select `4000130` | Base 2; keep the costume's three early skills even though field 3 lists `[1, 2]`. |
+| U-Olga Marie `4000100`, select `4000130` | Base 2; keep the three early skills available in `4000130`. |
 | Mash `800100`, select `800210` from base 1 | Base 3; keep costume key `800210` and its Paladin skills and NP. |
 | Shiki `102800`, select `102850` from base 4 | Keep 4. The parser supplies `[3, 4]` through the explicit title rule. |
 | Unrestricted costume selected at base 2 | Preserve 2 across save, reopen and removal. |
@@ -170,7 +179,7 @@ distinguish those intents.
   both editors. Check the selected buttons, portraits, NP and skill changes, save/reopen,
   costume removal and transformation deletion. Decode the saved party to confirm that replay
   leaves the starting stage and optional base unchanged.
-- Update [Teams](../docs/battle-setup/teams.md) and
-  [Script Team and Field Display](../docs/battle-setup/script-team-and-field-display.md).
+- Update `docs/battle-setup/teams.md` and
+  `docs/battle-setup/script-team-and-field-display.md` in FGA Preview.
   Record the producer release tag, observed catalog totals, test results and live checks in
   this plan. Verify that `git diff` against the implementation baseline is empty for `scripts/`.
