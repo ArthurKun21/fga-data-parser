@@ -340,11 +340,19 @@ run on both exports.
 
 ## Release review
 
-`data-update` saves the previous JP JSON outside the checkout and runs
-`python3 scripts/check_appearances.py previous.json servant_data.json`
-before committing data. The initial legacy migration and additions are
-allowed. Changes and losses log owner and asset IDs and stop publication
-for review. Raw caches are excluded from release assets. After publication,
+For JP, the CLI reads the existing `servant_data.json` in `--output-dir`
+before parsing. `build_servants` validates the new associations and compares
+them by owner and asset before any region's output is written. First runs,
+wholly legacy exports and additions are allowed. Invalid or partially migrated
+data, changes and losses stop generation. Review the logged owner and asset
+IDs against Atlas. To inspect a fresh export separately, use an empty scratch
+directory. `--force` preserves the comparison. Non-JP runs skip it.
+
+The release job fetches the published JP JSON from `ArthurKun21/fga-data`
+before running the parser. A failed download or comparison blocks publication.
+`data-update` checks that the Git blob still matches the baseline before
+downloading the replacement JSON. If it changed, rerun the release against
+the new baseline. Raw caches are excluded from release assets. After publication,
 record the first tag with field 6 for Preview, verify the four assets and
 decode `servant_data.pb` with both schemas. Match the `Costume` message
 while retaining each repository's own `common.proto` import path.
