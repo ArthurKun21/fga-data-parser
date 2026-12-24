@@ -24,6 +24,7 @@ jobs:
         nice_mystic_code*.json
         nice_equip*.json
         nice_servant*.json
+        raw_costumes_jp_v1_*.json
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -58,7 +59,7 @@ jobs:
         uses: actions/cache@v6.1.0
         with:
           path: ${{ env.DATA_FILES }}
-          key: data-nice-v1-${{ steps.bucket.outputs.b }}
+          key: data-nice-v2-${{ steps.bucket.outputs.b }}
 
       - name: Parse data
         run: uv run fga-data-parser
@@ -77,6 +78,13 @@ jobs:
           fi
           git commit -m "chore: update overwrite translations"
           git push
+
+      - name: Upload appearance comparison script
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: appearance-check
+          retention-days: 1
+          path: scripts/check_appearances.py
 
       - name: Upload readable json
         uses: actions/upload-artifact@v7.0.2
@@ -115,11 +123,22 @@ jobs:
           repository: ArthurKun21/fga-data
           token: ${{ secrets.UPLOAD_TOKEN }}
 
+      - name: Preserve preceding servant data
+        run: cp servant_data.json "$RUNNER_TEMP/previous.json"
+
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: appearance-check
+          path: ${{ runner.temp }}
+
       - name: Download files
         uses: actions/download-artifact@v8.0.2
         with:
           name: readable-json
           path: .
+
+      - name: Check costume appearances before publication
+        run: python3 "$RUNNER_TEMP/check_appearances.py" "$RUNNER_TEMP/previous.json" servant_data.json
 
       - name: Commit and push
         env:
