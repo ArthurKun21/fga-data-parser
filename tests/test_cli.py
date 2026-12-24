@@ -1,15 +1,14 @@
 import json
-import logging
 from pathlib import Path
 from typing import Any
 
 import pytest
+from google.protobuf.message import EncodeError
 from test_pipeline import make_equip, make_mystic_code, make_servant, stage_skill
 
-from fga_data_parser import cli, costume_source
-from fga_data_parser.costume import Appearance
+from fga_data_parser import cli, costume_source, servant_pb2
 
-COSTUME = {"100120": {"id": 12, "battleCharaId": 100120}}
+COSTUME = {"100120": {"id": 12, "battleCharaId": 100120, "name": "衣装"}}
 
 
 def _plain_servant() -> dict[str, Any]:
@@ -67,13 +66,13 @@ def _stub_download(
 
     monkeypatch.setattr(cli, "download_data", download)
 
-    def load(directory, lore, ids, *, staging, force):
+    def fetch(directory, url, *, search=False):
+        assert search
         requested.append("jp/raw")
-        assert ids == {100100: {12: 100120}}
-        assert lore[0]["profile"]["costume"] == COSTUME
-        return {(100100, 100120): Appearance((1,), "base 1")}
+        row = {"svtId": 100100, "id": 12, "script": {"supportBaseLimitCount": 1}}
+        return [{"mstSvt": {"id": 100100}, "mstSvtCostume": [row]}]
 
-    monkeypatch.setattr(cli, "load_appearances", load)
+    monkeypatch.setattr(costume_source, "_fetch", fetch)
     return requested
 
 
@@ -163,77 +162,89 @@ def test_invalid_refresh_stops_before_writing(tmp_path, monkeypatch, caplog) -> 
     assert not (tmp_path / "servant_data.pb").exists()
 
 
-@pytest.mark.parametrize("previous", [None, [], [1]])
-def test_jp_legacy_and_new_associations_are_allowed(tmp_path, monkeypatch, caplog, previous):
+@pytest.mark.parametrize("force", [False, True])
+@pytest.mark.parametrize(
+    "previous",
+    [
+        b"",
+        b'{"broken":',
+        b'[{"id":1}]',
+        b'[{"id":1,"costumes":[{"battle_chara_id":99,"appearance_ascensions":[3]}]}]',
+        b'[{"id":100100,"costumes":[{"battle_chara_id":100120,"appearance_ascensions":[2]}]}]',
+    ],
+)
+def test_jp_overwrites_without_loading_previous_output(tmp_path, monkeypatch, previous, force):
     _stub_download(monkeypatch, {"jp": _jp_raw_data()})
-    costume = {"battle_chara_id": 100120}
-    if previous is not None:
-        costume["appearance_ascensions"] = previous
-    baseline = tmp_path / "servant_data.json"
-    baseline.write_text(json.dumps([{"id": 100100, "costumes": [costume]}]))
-    with caplog.at_level(logging.INFO):
-        assert cli.main(["--output-dir", str(tmp_path), "--regions", "JP"]) == 0
-    assert ("added servant 100100 asset 100120: [] -> [1]" in caplog.text) == (not previous)
-    assert json.loads(baseline.read_bytes())[0]["costumes"][0]["appearance_ascensions"] == [1]
+    output = tmp_path / "servant_data.json"
+    output.write_bytes(previous)
+    read = cli.read_data
+
+    def read_input(path):
+        assert not path.name.startswith("servant_data")
+        return read(path)
+
+    monkeypatch.setattr(cli, "read_data", read_input)
+    args = ["--output-dir", str(tmp_path), "--regions", "JP"]
+    assert cli.main([*args, "--force"] if force else args) == 0
+    assert json.loads(output.read_bytes())[0]["costumes"][0]["appearance_ascensions"] == [1]
 
 
-@pytest.mark.parametrize("asset", [100120, 100130])
-def test_failed_jp_comparison_preserves_all_outputs(tmp_path, monkeypatch, caplog, asset):
-    _stub_download(monkeypatch, {"jp": _jp_raw_data(), "na": _na_raw_data()})
-    costume = {"battle_chara_id": asset, "appearance_ascensions": [2]}
-    baseline = json.dumps([{"id": 100100, "costumes": [costume]}]).encode()
-    outputs = {
-        "servant_data.json": baseline,
-        "servant_data.pb": b"old",
-        "servant_data.na.json": b"na",
-    }
-    for name, content in outputs.items():
-        (tmp_path / name).write_bytes(content)
-    assert cli.main(["--output-dir", str(tmp_path), "--force", "--regions", "NA", "JP"]) == 1
-    assert f"servant 100100 asset {asset}: [2] ->" in caplog.text
-    assert {p.name: p.read_bytes() for p in tmp_path.glob("*_data.*")} == outputs
-
-
-def test_invalid_baseline_blocks_jp_only(tmp_path, monkeypatch):
-    _stub_download(monkeypatch, {"jp": _jp_raw_data(), "na": _na_raw_data()})
-    baseline = tmp_path / "servant_data.json"
-    baseline.write_bytes(b"{}")
+@pytest.mark.parametrize("new_base", [2, None])
+def test_regional_refresh_then_offline_jp_overwrites_appearances(tmp_path, monkeypatch, new_base):
+    jp, na = _jp_raw_data(), _na_raw_data()
+    for servant in (jp["nice_servant_lore"][0], na["nice_servant"][0]):
+        servant["extraAssets"]["faces"]["ascension"]["2"] = "face_2.png"
     args = ["--output-dir", str(tmp_path), "--regions"]
-    assert cli.main([*args, "JP"]) == 1
-    assert cli.main([*args, "NA"]) == 0
-    assert baseline.read_bytes() == b"{}"
+    output = tmp_path / "servant_data.json"
+    proto = tmp_path / "servant_data.pb"
+    expected = [] if new_base is None else [new_base]
 
+    with monkeypatch.context() as online:
+        _stub_download(online, {"jp": jp, "na": na})
+        assert cli.main([*args, "JP"]) == 0
+        original = output.read_bytes(), proto.read_bytes()
 
-def test_cli_migrates_export_predating_costumes(tmp_path, monkeypatch, caplog):
-    _stub_download(monkeypatch, {"jp": _jp_raw_data()})
-    baseline = tmp_path / "servant_data.json"
-    baseline.write_text('[{"id": 100100, "name": "old"}]')
-    with caplog.at_level(logging.INFO):
-        assert cli.main(["--output-dir", str(tmp_path), "--regions", "JP", "--force"]) == 0
-    assert "Migrating servant_data.json" in caplog.text
-    assert json.loads(baseline.read_bytes())[0]["costumes"][0]["appearance_ascensions"] == [1]
+        def fetch(directory, url, *, search):
+            row = {"svtId": 100100, "id": 12, "script": {"supportBaseLimitCount": new_base}}
+            return [{"mstSvt": {"id": 100100}, "mstSvtCostume": [row]}]
+
+        online.setattr(costume_source, "_fetch", fetch)
+        assert cli.main([*args, "NA", "--force"]) == 0
+        assert (output.read_bytes(), proto.read_bytes()) == original
+        regional = json.loads((tmp_path / "servant_data.na.json").read_bytes())
+        assert regional[0]["costumes"][0]["appearance_ascensions"] == expected
+
+    monkeypatch.setattr("httpx.stream", lambda *a, **kw: pytest.fail("unexpected request"))
+    assert cli.main([*args, "JP"]) == 0
+    assert json.loads(output.read_bytes())[0]["costumes"][0]["appearance_ascensions"] == expected
+    decoded = servant_pb2.ServantList.FromString(proto.read_bytes())
+    assert list(decoded.servants[0].costumes[0].appearance_ascensions) == expected
 
 
 @pytest.mark.parametrize(
     ("failure", "reason"),
     [
-        ("comparison", "changed servant 100100 asset 100120: [1] -> [2]"),
         ("enum", "is not a valid ServantFlag"),
         ("empty", "no playable servants"),
+        ("json", "interrupted JSON write"),
+        ("protobuf", "protobuf encoding error"),
+        ("promotion", "replacement failed"),
+        ("regional", "invalid costume face key"),
+        ("wrong_document", "NA servant export must be a list"),
     ],
 )
 def test_rejected_refresh_preserves_inputs_and_offline_replay(
     tmp_path, monkeypatch, caplog, failure, reason
 ):
-    args = ["--output-dir", str(tmp_path), "--regions", "JP"]
-    data = _jp_raw_data()
+    args = ["--output-dir", str(tmp_path), "--regions", "NA", "JP"]
+    data = {**_jp_raw_data(), **_na_raw_data()}
     servant = data["nice_servant_lore"][0]
     servant["extraAssets"]["faces"]["ascension"]["2"] = "face_2.png"
     row = {"svtId": 100100, "id": 12, "script": {"supportBaseLimitCount": 1}}
     record = {"mstSvt": {"id": 100100}, "mstSvtCostume": [row]}
 
     def download(path, url, *, force):
-        path.write_text(json.dumps(data[path.stem]))
+        path.write_text(json.dumps(data[path.stem.removesuffix(".na")]))
 
     def fetch(directory, url, *, search=False):
         return [] if search else record
@@ -253,6 +264,34 @@ def test_rejected_refresh_preserves_inputs_and_offline_replay(
             servant["flag"] = "unknown"
         elif failure == "empty":
             servant["type"] = "enemy"
+        elif failure == "json":
+
+            def fail_write(path, models):
+                path.write_bytes(b"[")
+                raise OSError("interrupted JSON write")
+
+            online.setattr(cli, "write_data", fail_write)
+        elif failure == "protobuf":
+
+            def fail_encode(models):
+                raise EncodeError("protobuf encoding error")
+
+            online.setattr(cli, "servants_to_bytes", fail_encode)
+        elif failure == "promotion":
+            replace = Path.replace
+
+            def fail_replace(source, target):
+                if target == tmp_path / "servant_data.pb":
+                    jp = tmp_path / "servant_data.json"
+                    assert jp.read_bytes() != previous[jp.name]
+                    raise OSError("replacement failed")
+                return replace(source, target)
+
+            online.setattr(Path, "replace", fail_replace)
+        elif failure == "regional":
+            data["nice_servant"][0]["extraAssets"]["faces"]["costume"]["0100120"] = "alias"
+        elif failure == "wrong_document":
+            data["nice_servant"] = {}
         assert cli.main([*args, "--force"]) == 1
         assert reason in caplog.text
         assert snapshot() == previous
@@ -271,6 +310,17 @@ def test_rejected_refresh_preserves_inputs_and_offline_replay(
         ([{"type": "normal"}], "invalid or duplicate id"),
         ([{"type": "enemy"}], "no playable servants"),
         ([_lore_servant(), _lore_servant()], "duplicate"),
+        ([_plain_servant()], "missing JP profile.costume"),
+        ([{**_lore_servant(), "profile": {}}], "missing JP profile.costume"),
+        (
+            [
+                {
+                    **_lore_servant(),
+                    "profile": {"costume": {"100120": {"id": 12, "battleCharaId": 100120}}},
+                }
+            ],
+            "Servant 100100, costume 12, asset 100120: missing or invalid JP profile.costume.name",
+        ),
         ([{**_lore_servant(), "profile": {"costume": []}}], "profile.costume"),
         ([{**_lore_servant(), "extraAssets": {"faces": None}}], "extraAssets.faces"),
     ],

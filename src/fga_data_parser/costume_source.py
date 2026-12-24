@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-from .costume import COSTUME_ID_MIN, Appearances, resolve_appearances
+from .costume import COSTUME_ID_MIN, Appearances, CostumeLore, resolve_appearances
 from .pipeline import playable_servants, servant_faces
 from .utils import download_data, read_data, write_data
 
@@ -97,37 +97,38 @@ def _batch(records: list[Record], expected: set[int]) -> dict[int, Record]:
 def load_appearances(
     directory: Path,
     lore: list[Record],
-    ids: dict[int, dict[int, int]],
+    registrations: CostumeLore,
     *,
     staging: Path,
     force: bool,
 ) -> Appearances:
     """Read existing inputs from directory and stage refreshed inputs alongside JP lore."""
     groups = defaultdict(set)
-    titles = {}
+    unregistered: dict[int, set[int]] = {}
     for raw in playable_servants(lore, region="JP"):
         owner = raw["id"]
-        faces = servant_faces(raw)
-        if owner not in ids and not faces.get("costume"):
+        faces = servant_faces(raw).get("costume", {})
+        assets = registrations.ids.get(owner, {})
+        if not assets and not faces:
             continue
         cls = raw.get("className")
         if not isinstance(cls, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", cls):
             raise ValueError(f"Servant {owner}: invalid class {cls!r}")
         groups[raw["type"], cls].add(owner)
-        costumes = raw.get("profile", {}).get("costume", {})
-        titles[owner] = {c["id"]: c.get("name", "") for c in costumes.values()}
+        unregistered[owner] = set(map(int, faces)).difference(assets.values())
 
     result: Appearances = {}
     for (kind, cls), expected in sorted(groups.items()):
         path = directory / f"{_PREFIX}{kind}_{cls}.json"
         singles = {i: directory / f"{_PREFIX}svt_{i}.json" for i in expected}
         cached_group = not force and path.exists()
-        update_group = not cached_group
+        searched = False
         if cached_group:
             records = _batch(read_data(path), expected)
         elif not force and all(p.exists() for p in singles.values()):
             records = {}
         else:
+            searched = True
             url = f"{_URL}/search?type={kind}&className={cls}"
             try:
                 records = _batch(_fetch(directory, url, search=True), expected)
@@ -135,25 +136,37 @@ def load_appearances(
                 logger.info("Search unavailable for %s; fetching individual servants", url)
                 records = {}
 
+        update_group = not cached_group
         for owner in sorted(expected):
-            assets = ids.get(owner, {})
+            assets = registrations.ids.get(owner, {})
             single = singles[owner]
             record = records.get(owner)
             bases = _bases(record, owner, assets) if record else {}
-            if not record or assets.keys() - bases.keys():
-                reuse = not force and single.exists()
-                if reuse:
+            update_single = searched and single.exists()
+            if record is None or assets.keys() - bases.keys():
+                # A partial live response can contradict an old individual cache.
+                # Only use the latter when reconstructing a cached group offline.
+                if not searched and single.exists():
                     record = read_data(single)
                     bases = _bases(record, owner, assets)
-                update_single = not reuse or not assets.keys() <= bases.keys()
-                if update_single:
-                    record = _fetch(directory, f"{_URL}/{owner}")
-                    bases = _bases(record, owner, assets)
                 update_group = True
-            else:
-                # An offline fallback must agree with the latest successful search.
-                update_single = not cached_group and single.exists()
-            result.update(resolve_appearances(owner, assets, titles[owner], bases))
+
+            unknown_faces = unregistered[owner]
+            if (
+                record is None
+                or assets.keys() - bases.keys()
+                or (unknown_faces and bases.keys() - assets.keys())
+            ):
+                record = _fetch(directory, f"{_URL}/{owner}")
+                bases = _bases(record, owner, assets)
+                update_single = update_group = True
+                if unknown_faces and (unknown_ids := bases.keys() - assets.keys()):
+                    raise ValueError(
+                        f"Servant {owner}: unregistered costume faces {sorted(unknown_faces)} "
+                        f"and raw costume IDs {sorted(unknown_ids)} missing from JP profile.costume"
+                    )
+            titles = registrations.titles.get(owner, {})
+            result.update(resolve_appearances(owner, assets, titles, bases))
             records[owner] = _compact(record)
             if update_single:
                 write_data(staging / single.name, records[owner])

@@ -4,12 +4,12 @@ import httpx
 import pytest
 
 from fga_data_parser.costume_source import load_appearances
-from fga_data_parser.pipeline import build_costume_ids
-from fga_data_parser.utils import staged_cache
+from fga_data_parser.pipeline import build_costume_lore
+from fga_data_parser.utils import read_data, staged_cache
 
 
 def lore(owner, *, kind="normal", cls="saber", registered=True):
-    costume = {"id": 11, "battleCharaId": 123, "detail": "（第三再臨）"}  # noqa: RUF001
+    costume = {"id": 11, "battleCharaId": 123, "name": "衣装", "detail": "（第三再臨）"}  # noqa: RUF001
     return {
         "id": owner,
         "type": kind,
@@ -47,7 +47,7 @@ def server(monkeypatch):
 def load(path, *owners, force=False):
     with staged_cache(path) as staging:
         return load_appearances(
-            path, list(owners), build_costume_ids(list(owners)), staging=staging, force=force
+            path, list(owners), build_costume_lore(list(owners)), staging=staging, force=force
         )
 
 
@@ -127,6 +127,68 @@ def test_partial_batch_missing_after_retry(tmp_path, server):
         load(tmp_path, lore(1), lore(2))
     assert calls[1:] == ["2"]
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_fresh_partial_search_never_uses_stale_individual_record(tmp_path, server, failure):
+    calls, replies = server
+    owner = lore(1)
+    owner["profile"]["costume"]["124"] = {"id": 12, "battleCharaId": 124, "name": "衣装2"}
+    owner["extraAssets"]["faces"]["costume"]["124"] = "url"
+    old = raw(1, {"supportBaseLimitCount": 1})
+    current = raw(1, {"supportBaseLimitCount": 2})
+    for record in (old, current):
+        record["mstSvtCostume"].append({"id": 12, "svtId": 1, "script": {}})
+    replies.extend([(200, []), (200, old)])
+    load(tmp_path, owner)
+    group = next(tmp_path.glob("*normal_saber.json"))
+    group.unlink()
+    single = next(tmp_path.glob("*svt_1.json"))
+    original = single.read_bytes()
+
+    # A new owner forces a live search even without --force.
+    partial = raw(1, {"supportBaseLimitCount": 2})
+    replies.append((200, [partial, raw(2)]))
+    if failure:
+        replies.append((200, partial))
+        with pytest.raises(ValueError, match="costume 12, asset 124: missing"):
+            load(tmp_path, owner, lore(2))
+        assert single.read_bytes() == original
+        assert not group.exists()
+    else:
+        replies.append((200, current))
+        result = load(tmp_path, owner, lore(2))
+        assert result[1, 123].stages == (2,)
+        assert read_data(single) == read_data(group)[0] == current
+        assert load(tmp_path, owner, lore(2)) == result
+    assert calls == ["search?type=normal&className=saber", "1"] * 2
+
+
+def test_cached_group_reuses_complete_single_offline(tmp_path, server):
+    calls, replies = server
+    replies.extend([(200, []), (200, raw(1, {"supportBaseLimitCount": 1}))])
+    expected = load(tmp_path, lore(1))
+    group = next(tmp_path.glob("*normal_saber.json"))
+    group.write_text("[]")
+    assert load(tmp_path, lore(1)) == expected
+    assert read_data(group) == [read_data(next(tmp_path.glob("*svt_1.json")))]
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("confirmed", [True, False])
+def test_unregistered_face_with_unexplained_raw_id_retries_owner(tmp_path, server, confirmed):
+    calls, replies = server
+    owner = lore(1, registered=False)
+    direct = raw(1) if confirmed else {"mstSvt": {"id": 1}, "mstSvtCostume": []}
+    replies.extend([(200, [raw(1)]), (200, direct)])
+    if confirmed:
+        with pytest.raises(ValueError, match=r"Servant 1: .*faces \[123\].*IDs \[11\]"):
+            load(tmp_path, owner)
+        assert not list(tmp_path.iterdir())
+    else:
+        assert load(tmp_path, owner) == {}
+        assert load(tmp_path, owner) == {}
+    assert calls == ["search?type=normal&className=saber", "1"]
 
 
 @pytest.mark.parametrize("status", [0, 403, 429, 503])

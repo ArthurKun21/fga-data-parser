@@ -1,21 +1,20 @@
 import argparse
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from google.protobuf.message import EncodeError
 from rich.logging import RichHandler
 
-from .costume import Appearances, previous_appearance_map
 from .costume_source import load_appearances
 from .pb import craft_essences_to_bytes, mystic_codes_to_bytes, servants_to_bytes
 from .pipeline import (
-    build_costume_ids,
+    build_costume_lore,
     build_craft_essences,
     build_mystic_codes,
     build_servants,
 )
-from .servant import Servant
 from .utils import download_data, read_data, staged_cache, write_bytes, write_data
 
 logger = logging.getLogger(__name__)
@@ -76,62 +75,62 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging(verbose=args.verbose)
 
     try:
-        jp_servants, costume_ids, appearances = _load_lore(
-            args.output_dir, force=args.force, with_servants="JP" in args.regions
-        )
-    except (ValueError, RuntimeError, OSError) as exc:
-        logger.error("Failed to load JP servant data: %s", exc)
+        args.output_dir.mkdir(parents=True, exist_ok=True)
+        _parse_servants(args.output_dir, args.regions, force=args.force)
+    except (ValueError, RuntimeError, OSError, EncodeError) as exc:
+        logger.error("Failed to generate servant data: %s", exc)
         return 1
 
     for region in args.regions:
-        _parse_region(
-            args.output_dir,
-            region,
-            force=args.force,
-            servants=jp_servants if region == "JP" else None,
-            costume_ids=costume_ids,
-            appearances=appearances,
-        )
+        _parse_equipment(args.output_dir, region, force=args.force)
 
     return 0
 
 
-def _load_lore(
-    output_dir: Path, *, force: bool, with_servants: bool
-) -> tuple[list[Servant] | None, dict[int, dict[int, int]], Appearances]:
-    """The JP lore export, read once: the costume ids and, when wanted, the JP servants.
-
-    The export is nice_servant.json with a "profile" added to every servant, so it is
-    the only servant export JP needs; every region's costume ids come from it too.
-    """
-    baseline = output_dir / "servant_data.json"
-    previous = None
-    if with_servants and baseline.exists():
-        previous = previous_appearance_map(read_data(baseline))
-    lore_file = output_dir / "nice_servant_lore.json"
+def _parse_servants(output_dir: Path, regions: Sequence[str], *, force: bool) -> None:
+    """Publish the servant exports and their shared inputs together."""
+    counts = {}
     with staged_cache(output_dir) as staging:
-        source = staging / lore_file.name if force or not lore_file.exists() else lore_file
-        download_data(source, SERVANT_LORE_URL, force=force)
-        raw_servants = read_data(source)
-        if not isinstance(raw_servants, list) or not raw_servants:
+
+        def load(path: Path, url: str) -> list[dict[str, Any]]:
+            if force or not path.exists():
+                path = staging / path.name
+                download_data(path, url, force=force)
+            return read_data(path)
+
+        lore = load(output_dir / "nice_servant_lore.json", SERVANT_LORE_URL)
+        if not isinstance(lore, list) or not lore:
             raise ValueError("Expected a nonempty JP servant lore list")
-        costume_ids = build_costume_ids(raw_servants)
+        registrations = build_costume_lore(lore)
         appearances = load_appearances(
-            output_dir, raw_servants, costume_ids, staging=staging, force=force
+            output_dir, lore, registrations, staging=staging, force=force
         )
-        servants = None
-        if with_servants:
-            for raw_servant in raw_servants:
-                # Voice lines are most of the profile; nothing reads them past this point.
-                raw_servant.pop("profile", None)
+
+        def generate(region: str, raw: list[dict[str, Any]]) -> None:
             servants = build_servants(
-                raw_servants,
-                region="JP",
-                costume_ids=costume_ids,
-                appearances=appearances,
-                previous_appearances=previous,
+                raw, region=region, costume_ids=registrations.ids, appearances=appearances
             )
-    return servants, costume_ids, appearances
+            output = _region_file(staging, "servant_data", region)
+            write_data(output, servants)
+            _write_proto(output, servants, servants_to_bytes, region=region)
+            counts[region] = len(servants)
+
+        # JP uses the lore export itself. Release its voice lines and then the
+        # whole document before loading another region, even when JP was last.
+        if "JP" in regions:
+            for servant in lore:
+                servant.pop("profile", None)
+            generate("JP", lore)
+        del lore
+        for region in regions:
+            if region != "JP":
+                path = _region_file(output_dir, "nice_servant", region)
+                generate(region, load(path, SERVANT_URL.format(region=region)))
+
+    for region, count in counts.items():
+        output = _region_file(output_dir, "servant_data", region)
+        pb_output = output.with_suffix(".pb") if region == "JP" else None
+        logger.info("Wrote %d servants to %s", count, _outputs(output, pb_output))
 
 
 def _region_file(output_dir: Path, stem: str, region: str) -> Path:
@@ -153,29 +152,7 @@ def _write_proto(
     return pb_output
 
 
-def _parse_region(
-    output_dir: Path,
-    region: str,
-    *,
-    force: bool,
-    servants: list[Servant] | None,
-    costume_ids: dict[int, dict[int, int]],
-    appearances: Appearances,
-) -> None:
-    # JP's servants arrive prebuilt from the lore export (see _load_lore).
-    if servants is None:
-        servant_file = _region_file(output_dir, "nice_servant", region)
-        download_data(servant_file, SERVANT_URL.format(region=region), force=force)
-        servants = build_servants(
-            read_data(servant_file), region=region, costume_ids=costume_ids, appearances=appearances
-        )
-    servant_output = _region_file(output_dir, "servant_data", region)
-    write_data(servant_output, servants)
-    servant_pb_output = _write_proto(servant_output, servants, servants_to_bytes, region=region)
-    logger.info(
-        "Wrote %d servants to %s", len(servants), _outputs(servant_output, servant_pb_output)
-    )
-
+def _parse_equipment(output_dir: Path, region: str, *, force: bool) -> None:
     mystic_code_file = _region_file(output_dir, "nice_mystic_code", region)
     download_data(mystic_code_file, MYSTIC_CODE_URL.format(region=region), force=force)
     mystic_codes = build_mystic_codes(read_data(mystic_code_file))

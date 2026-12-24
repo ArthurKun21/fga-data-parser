@@ -9,7 +9,10 @@ from pydantic import BaseModel
 from fga_data_parser.utils import download_data, read_data, staged_cache, write_data
 
 
-def test_failed_cache_promotion_restores_replacements_and_removes_additions(tmp_path, monkeypatch):
+@pytest.mark.parametrize("hardlinks", [True, False])
+def test_failed_cache_promotion_restores_replacements_and_removes_additions(
+    tmp_path, monkeypatch, hardlinks
+):
     (tmp_path / "a").write_bytes(b"old")
     (tmp_path / "c").write_bytes(b"unchanged")
     replace = Path.replace
@@ -21,6 +24,11 @@ def test_failed_cache_promotion_restores_replacements_and_removes_additions(tmp_
             raise OSError("replacement failed")
         return replace(source, target)
 
+    def unsupported(*args):
+        raise OSError("hard links unavailable")
+
+    if not hardlinks:
+        monkeypatch.setattr(Path, "hardlink_to", unsupported)
     monkeypatch.setattr(Path, "replace", fail_last)
     with pytest.raises(OSError, match="replacement failed"), staged_cache(tmp_path) as staging:
         for name in ("a", "b", "c"):

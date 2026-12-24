@@ -1,62 +1,31 @@
 import pytest
 
-from fga_data_parser.costume import previous_appearance_map, resolve_appearances
-from fga_data_parser.pipeline import build_costume_ids
+from fga_data_parser.costume import resolve_appearances
+from fga_data_parser.pipeline import build_costume_ids, build_costume_lore
 
 THIRD = "簡易霊衣（第三再臨）"  # noqa: RUF001
 
 
-@pytest.mark.parametrize("stages", [None, 1, "1", [True], [1.0], [0], [5], [1, 1], [4, 3]])
-def test_invalid_previous_appearance(stages):
-    costume = {"battle_chara_id": 304830, "appearance_ascensions": stages}
-    with pytest.raises(ValueError, match="servant 304800, asset 304830"):
-        previous_appearance_map([{"id": 304800, "costumes": [costume]}])
+@pytest.mark.parametrize("name", [None, False, 1, [], "", "  "])
+def test_registered_costumes_require_jp_titles(name):
+    row = {"id": 13, "battleCharaId": 102850, "name": name}
+    with pytest.raises(ValueError, match=r"Servant 102800, costume 13, asset 102850: .*name"):
+        build_costume_lore([{"id": 102800, "profile": {"costume": {"102850": row}}}])
 
 
-def test_previous_appearance_requires_consistent_schema():
-    legacy = {"battle_chara_id": 304830}
-    current = {"battle_chara_id": 304840, "appearance_ascensions": []}
-    assert previous_appearance_map([{"id": 304800, "costumes": [legacy]}]) == {}
-    with pytest.raises(ValueError, match="Partially missing"):
-        previous_appearance_map([{"id": 304800, "costumes": [legacy, current]}])
-    with pytest.raises(ValueError, match="duplicate"):
-        previous_appearance_map([{"id": 304800, "costumes": [current, current]}])
-
-
-def test_previous_appearance_allows_both_legacy_formats():
-    assert previous_appearance_map([{"id": 1}, {"id": 2}]) == {}
-    costume = {
-        "battle_chara_id": 304830,
-        "costume_id": 11,
-        "ascensions": [1, 2],
-        "skill_ids": [888550],
-        "np_ids": [304801],
-    }
-    servants = [{"id": 304800, "costumes": [costume]}]
-    assert previous_appearance_map(servants) == {}
-    costume["appearance_ascensions"] = [1]
-    assert previous_appearance_map(servants) == {(304800, 304830): [1]}
-
-
-@pytest.mark.parametrize(
-    "servants",
-    [
-        [],
-        [None],
-        [{}],
-        [{"id": True}],
-        [{"id": 0}],
-        [{"id": 1}, {"id": 1}],
-        [{"id": 1, "costumes": []}, {"id": 1, "costumes": []}],
-        [{"id": 1}, {"id": 2, "costumes": []}],
-        [{"id": 1, "costumes": []}, {"id": 2}],
-        [{"id": 1, "costumes": None}],
-        [{"id": 1, "costumes": [None]}],
-    ],
-)
-def test_invalid_baseline_even_when_no_appearances(servants):
-    with pytest.raises(ValueError, match=r"servant_data\.json"):
-        previous_appearance_map(servants)
+def test_lore_joins_names_and_assets_within_each_form():
+    rows = [
+        {"id": 11, "battleCharaId": 100130, "name": "衣装"},
+        {"id": 11, "battleCharaId": 200130, "name": THIRD},
+    ]
+    index = build_costume_lore(
+        [
+            {"id": owner, "profile": {"costume": {str(row["battleCharaId"]): row}}}
+            for owner, row in zip((100100, 200100), rows, strict=True)
+        ]
+    )
+    assert index.ids == {100100: {11: 100130}, 200100: {11: 200130}}
+    assert index.titles == {100100: {11: "衣装"}, 200100: {11: THIRD}}
 
 
 @pytest.mark.parametrize(
@@ -102,8 +71,8 @@ def test_cycles_and_contradictions():
 
 @pytest.mark.parametrize(("cid", "asset"), [(11, 222), (12, 111)])
 def test_conflicting_lore(cid, asset):
-    first = {"111": {"id": 11, "battleCharaId": 111}}
-    second = {str(asset): {"id": cid, "battleCharaId": asset}}
+    first = {"111": {"id": 11, "battleCharaId": 111, "name": "first"}}
+    second = {str(asset): {"id": cid, "battleCharaId": asset, "name": "second"}}
     with pytest.raises(ValueError, match="duplicate registration"):
         build_costume_ids([{"id": 1, "profile": {"costume": c}} for c in (first, second)])
 

@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from fga_data_parser.costume import Appearance, resolve_appearances
+from fga_data_parser.costume import resolve_appearances
 from fga_data_parser.craft_essence import CraftEssenceAssets, CraftEssenceSkill
 from fga_data_parser.enums import (
     CardType,
@@ -773,34 +773,50 @@ def test_ascension_gated_kit_replaces_the_base_kit() -> None:
     ]
 
 
-def test_build_servants_checks_all_jp_appearance_changes(caplog) -> None:
-    previous = {(100100, 100120): [2], (100100, 100130): [3, 4], (200100, 200130): [1]}
-    evidence = {(100100, 100120): Appearance((1,), "base 1")}
-    with pytest.raises(ValueError, match="Review lost or changed"):
-        build_servants(
-            [stage_servant()],
-            costume_ids=COSTUME_IDS,
-            appearances=evidence,
-            previous_appearances=previous,
-        )
-    assert "changed servant 100100 asset 100120: [2] -> [1]" in caplog.text
-    assert "removed servant 100100 asset 100130: [3, 4] -> []" in caplog.text
-    assert "removed servant 200100 asset 200130: [1] -> []" in caplog.text
+@pytest.mark.parametrize("region", ["JP", "NA"])
+def test_plain_unrestricted_and_restricted_stages(region):
+    # Two looks share a kit; a third costume changes its kit independently.
+    owner = 999100
+    ids = {11: 999130, 12: 999140, 13: 999150, 14: 999160}
+    raw = stage_servant(id=owner, skills=[stage_skill(1, 3), stage_skill(2, 3, gates=[3, 13])])
+    faces = raw["extraAssets"]["faces"]
+    faces["costume"] = {str(asset): "costume" for asset in reversed(ids.values())}
+    appearances = resolve_appearances(owner, ids, {}, {11: 1, 12: 2, 13: 3, 14: None})
+    (servant,) = build_servants(
+        [raw], region=region, costume_ids={owner: ids}, appearances=appearances
+    )
+    assert servant.assets.faces.ascension == faces["ascension"]
+    assert [c.appearance_ascensions for c in servant.costumes] == [[1], [2], [3, 4], []]
+    assert _costume_kits(servant) == [
+        (999130, 11, [1, 2], [1], [100101]),
+        (999140, 12, [1, 2], [1], [100101]),
+        (999150, 13, [3, 4], [2], [100101]),
+        (999160, 14, [1, 2], [1], [100101]),
+    ]
 
-    # Regional releases may lack both the owner and the asset.
-    assert build_servants([], region="NA", previous_appearances=previous) == []
+
+def test_reference_inherits_only_appearance():
+    raw = stage_servant(skills=[stage_skill(1, 1), stage_skill(2, 1, gates=[13])])
+    appearances = resolve_appearances(100100, COSTUME_IDS[100100], {}, {12: 3, 13: 12})
+    (servant,) = build_servants([raw], costume_ids=COSTUME_IDS, appearances=appearances)
+    assert [c.appearance_ascensions for c in servant.costumes] == [[3, 4], [3, 4]]
+    assert _costume_kits(servant) == [
+        (100120, 12, [], [1], [100101]),
+        (100130, 13, [], [2], [100101]),
+    ]
 
 
 @pytest.mark.parametrize("raw", [stage_servant(), make_servant()])
-def test_jp_checks_duplicate_owners_even_without_baseline(raw):
+@pytest.mark.parametrize("region", ["JP", "NA"])
+def test_duplicate_owners(raw, region):
     with pytest.raises(ValueError, match="duplicate id"):
-        build_servants([raw, raw])
+        build_servants([raw, raw], region=region)
 
 
-@pytest.mark.parametrize("previous", [None, {}])
-def test_empty_playable_jp_catalog_is_invalid(previous):
+def test_empty_playable_jp_catalog_is_invalid():
     with pytest.raises(ValueError, match="no playable servants"):
-        build_servants([make_servant(type="enemy")], previous_appearances=previous)
+        build_servants([make_servant(type="enemy")])
+    assert build_servants([], region="NA") == []
 
 
 def test_appearance_independent_of_regional_gates() -> None:
@@ -1046,6 +1062,25 @@ def test_unknown_ascension_asset_key_raises() -> None:
         build_servants([raw_servant])
 
 
+@pytest.mark.parametrize("key", ["0", "01", "-1", "+1", "1 ", "\uff11", "5", 1])
+def test_invalid_ascension_face_keys_rejected_even_without_entries(key):
+    raw = stage_servant(noblePhantasms=[])
+    raw["extraAssets"]["faces"]["ascension"][key] = "invalid"
+    with pytest.raises(ValueError, match="Servant 100100: Unknown ascension"):
+        build_servants([raw])
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["0", "4", "0100120", "-123", "+123", "123 ", "\uff11\uff12\uff13", "", "2147483648", 123],
+)
+def test_invalid_costume_face_keys_rejected_before_normalization(key):
+    raw = stage_servant()
+    raw["extraAssets"]["faces"]["costume"][key] = "invalid"
+    with pytest.raises(ValueError, match="Servant 100100: invalid costume face key"):
+        build_servants([raw], region="NA")
+
+
 def test_costume_gate_without_costume_assets_raises() -> None:
     gated_skill = stage_skill(1, 1, gates=[12])
 
@@ -1108,8 +1143,8 @@ def test_builds_costume_ids() -> None:
             "id": 800100,
             "profile": {
                 "costume": {
-                    "800140": {"id": 12, "battleCharaId": 800140},
-                    "800150": {"id": 13, "battleCharaId": 800150},
+                    "800140": {"id": 12, "battleCharaId": 800140, "name": "衣装"},
+                    "800150": {"id": 13, "battleCharaId": 800150, "name": "衣装2"},
                 }
             },
         },

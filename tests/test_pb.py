@@ -1,3 +1,6 @@
+import pytest
+from pydantic import ValidationError
+
 from fga_data_parser import common_pb2, craft_essence_pb2, mystic_code_pb2, servant_pb2
 from fga_data_parser.craft_essence import CraftEssence, CraftEssenceAssets, CraftEssenceSkill
 from fga_data_parser.enums import (
@@ -119,7 +122,7 @@ def make_servant() -> Servant:
                 np_ids=[100101],
                 appearance_ascensions=[3, 4],
             ),
-            Costume(battle_chara_id=100131, costume_id=0),
+            Costume(battle_chara_id=100131, costume_id=0, ascensions=[], skill_ids=[], np_ids=[]),
         ],
         alternate_forms_id=[600710],
     )
@@ -200,6 +203,15 @@ def test_servant_round_trip() -> None:
     assert list(unregistered.ascensions) == []
     assert list(unregistered.skill_ids) == []
     assert list(unregistered.np_ids) == []
+
+
+@pytest.mark.parametrize("field", ["ascensions", "skill_ids", "np_ids"])
+def test_legacy_costume_requires_explicit_kit_lists(field):
+    record = make_servant().costumes[0].model_dump(exclude={"appearance_ascensions"})
+    assert Costume.model_validate(record).appearance_ascensions == []
+    del record[field]
+    with pytest.raises(ValidationError, match=field):
+        Costume.model_validate(record)
 
 
 def test_costume_wire_compatibility() -> None:

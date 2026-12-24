@@ -20,7 +20,7 @@ HTTP_TIMEOUT = httpx.Timeout(30.0)
 
 @contextmanager
 def staged_cache(directory: Path) -> Iterator[Path]:
-    """Promote a set of validated cache files together, rolling back failed replacements."""
+    """Promote staged inputs and outputs together, rolling back failed replacements."""
     with TemporaryDirectory(dir=directory) as tmp:
         staging = Path(tmp) / "new"
         staging.mkdir()
@@ -32,7 +32,11 @@ def staged_cache(directory: Path) -> Iterator[Path]:
                 if target.exists():
                     # Keep the old file readable until the atomic replacement.
                     backup = Path(tmp) / target.name
-                    copy2(target, backup)
+                    try:
+                        backup.hardlink_to(target)
+                    except OSError:
+                        # Some output volumes do not support hard links.
+                        copy2(target, backup)
                     source.replace(target)
                     rollback.callback(backup.replace, target)
                 else:
