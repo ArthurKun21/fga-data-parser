@@ -23,11 +23,18 @@ region. Each costume carries `battle_chara_id`, `costume_id`, and three
 lists describing its abilities: `skill_ids`, `np_ids`, and the `ascensions`
 that share its gated skills and NPs.
 
-`appearance_ascensions` separately lists matching face assets. For example,
-Mélusine's costumes 304830 and 304840 share the same skills but match `[1]`
-and `[2]` respectively. An empty appearance list means to keep the current
-ascension. The parser caches JP raw costume evidence once for all regions.
-Use `--force` to refresh both sources.
+An editor can offer three kinds of appearance choices:
+
+| Choice | Source | Selection |
+| --- | --- | --- |
+| Plain ascension | `assets.faces.ascension` keys | Use the chosen face. |
+| Costume without a verified restriction | `appearance_ascensions: []` | Keep the current ascension. |
+| Costume with compatible ascensions | e.g. `appearance_ascensions: [3, 4]` | Keep 3 or 4 if selected; otherwise switch to 3. |
+
+While equipped, the costume supplies its own face, skills and NP. Remember the
+underlying ascension for removal. Mélusine's costumes 304830 and 304840 share
+skills but match `[1]` and `[2]` respectively. See the
+[selection rules](docs/ascension_and_costume.md#consumer-guide).
 
 It writes (JSON for humans, protobuf for applications):
 
@@ -39,11 +46,10 @@ JP keeps the primary file names and the `.pb` outputs. The other regions write
 suffixed JSON only (e.g. `servant_data.na.json`), which the translation step
 cross-references for official per-region text.
 
-When building JP, the parser compares costume appearances with the existing
-`servant_data.json` in `--output-dir`. It logs additions and stops before
-writing outputs if a verified appearance changes or disappears. A rejected
-refresh preserves the previous JP inputs. `--force` keeps this local check
-enabled. A clean release build validates the current catalog independently.
+Each successful servant build overwrites the requested outputs. Existing
+`servant_data.json` files are never parsed. The parser caches JP lore and raw
+costume evidence once for all regions. Use `--force` to refresh the inputs.
+If validation or serialization fails, the previous servant files stay in place.
 
 The protobuf messages are defined in `protos/fga_data_parser/*.proto`; the
 `.pb` files contain a `ServantList` / `MysticCodeList` / `CraftEssenceList`
