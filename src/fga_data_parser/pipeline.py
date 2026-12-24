@@ -2,7 +2,7 @@ import logging
 from collections import defaultdict
 from typing import Any
 
-from .costume import Appearances
+from .costume import AppearanceMap, Appearances, appearance_changes, appearance_map
 from .craft_essence import CraftEssence, CraftEssenceAssets, CraftEssenceSkill
 from .enums import CardType, CraftEssenceFlag, NoblePhantasmTarget, ServantFlag
 from .mystic_code import Assets, MysticCode
@@ -47,6 +47,7 @@ def build_servants(
     region: str = "JP",
     costume_ids: dict[int, dict[int, int]] | None = None,
     appearances: Appearances | None = None,
+    previous_appearances: AppearanceMap | None = None,
 ) -> list[Servant]:
     """Convert raw Atlas servant data into Servant models, sorted by collection number.
 
@@ -56,6 +57,7 @@ def build_servants(
 
     costume_ids: servant id -> costume id -> battleCharaId (see
     build_costume_ids); without it only ascensions can be resolved.
+    previous_appearances: verified associations from the previous JP export.
     """
     playable = [raw for raw in raw_servants if raw.get("type") in PLAYABLE_TYPES]
     playable.sort(key=lambda raw: raw.get("collectionNo", 0))
@@ -131,7 +133,34 @@ def build_servants(
                 referenced.add(source_id)
         servant.alternate_forms_id = sorted(referenced)
 
+    if region == "JP":
+        _check_appearances(servant_list, previous_appearances)
     return servant_list
+
+
+def _check_appearances(servants: list[Servant], previous: AppearanceMap | None) -> None:
+    current = appearance_map(
+        (servant.id, costume.battle_chara_id, costume.appearance_ascensions)
+        for servant in servants
+        for costume in servant.costumes
+    )
+    if previous is None:
+        return
+    failed = False
+    for owner, asset, before, after in appearance_changes(previous, current):
+        change = "added" if not before else "changed" if after else "removed"
+        logger.log(
+            logging.ERROR if before else logging.INFO,
+            "%s servant %d asset %d: %s -> %s",
+            change,
+            owner,
+            asset,
+            before,
+            after,
+        )
+        failed |= bool(before)
+    if failed:
+        raise ValueError("Review lost or changed costume associations before publication")
 
 
 def build_mystic_codes(raw_mystic_codes: list[dict[str, Any]]) -> list[MysticCode]:

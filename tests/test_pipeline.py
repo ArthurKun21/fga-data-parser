@@ -3,6 +3,7 @@ from typing import Any
 
 import pytest
 
+from fga_data_parser.costume import Appearance, resolve_appearances
 from fga_data_parser.craft_essence import CraftEssenceAssets, CraftEssenceSkill
 from fga_data_parser.enums import (
     CardType,
@@ -772,8 +773,30 @@ def test_ascension_gated_kit_replaces_the_base_kit() -> None:
     ]
 
 
+def test_build_servants_checks_all_jp_appearance_changes(caplog) -> None:
+    previous = {(100100, 100120): [2], (100100, 100130): [3, 4], (200100, 200130): [1]}
+    evidence = {(100100, 100120): Appearance((1,), "base 1")}
+    with pytest.raises(ValueError, match="Review lost or changed"):
+        build_servants(
+            [stage_servant()],
+            costume_ids=COSTUME_IDS,
+            appearances=evidence,
+            previous_appearances=previous,
+        )
+    assert "changed servant 100100 asset 100120: [2] -> [1]" in caplog.text
+    assert "removed servant 100100 asset 100130: [3, 4] -> []" in caplog.text
+    assert "removed servant 200100 asset 200130: [1] -> []" in caplog.text
+
+    # Regional releases may lack both the owner and the asset.
+    assert build_servants([], region="NA", previous_appearances=previous) == []
+
+
+def test_jp_checks_duplicate_assets_even_without_baseline():
+    with pytest.raises(ValueError, match="duplicate appearance"):
+        build_servants([stage_servant(), stage_servant()])
+
+
 def test_appearance_independent_of_regional_gates(caplog) -> None:
-    from fga_data_parser.costume import resolve_appearances
 
     ids = COSTUME_IDS[100100]
     raw = stage_servant(skills=[stage_skill(1, 3), stage_skill(2, 3, gates=[3, 13])])

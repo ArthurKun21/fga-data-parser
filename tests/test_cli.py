@@ -1,4 +1,5 @@
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -157,3 +158,64 @@ def test_invalid_refresh_stops_before_writing(tmp_path, monkeypatch, caplog) -> 
     assert "broken reference" in caplog.text
     assert lore.read_bytes() == b"previous"
     assert not (tmp_path / "servant_data.pb").exists()
+
+
+@pytest.mark.parametrize("previous", [None, [], [1]])
+def test_jp_legacy_and_new_associations_are_allowed(tmp_path, monkeypatch, caplog, previous):
+    _stub_download(monkeypatch, {"jp": _jp_raw_data()})
+    costume = {"battle_chara_id": 100120}
+    if previous is not None:
+        costume["appearance_ascensions"] = previous
+    baseline = tmp_path / "servant_data.json"
+    baseline.write_text(json.dumps([{"id": 100100, "costumes": [costume]}]))
+    with caplog.at_level(logging.INFO):
+        assert cli.main(["--output-dir", str(tmp_path), "--regions", "JP"]) == 0
+    assert ("added servant 100100 asset 100120: [] -> [1]" in caplog.text) == (not previous)
+    assert json.loads(baseline.read_bytes())[0]["costumes"][0]["appearance_ascensions"] == [1]
+
+
+@pytest.mark.parametrize("asset", [100120, 100130])
+def test_failed_jp_comparison_preserves_all_outputs(tmp_path, monkeypatch, caplog, asset):
+    _stub_download(monkeypatch, {"jp": _jp_raw_data(), "na": _na_raw_data()})
+    costume = {"battle_chara_id": asset, "appearance_ascensions": [2]}
+    baseline = json.dumps([{"id": 100100, "costumes": [costume]}]).encode()
+    outputs = {
+        "servant_data.json": baseline,
+        "servant_data.pb": b"old",
+        "servant_data.na.json": b"na",
+    }
+    for name, content in outputs.items():
+        (tmp_path / name).write_bytes(content)
+    assert cli.main(["--output-dir", str(tmp_path), "--force", "--regions", "NA", "JP"]) == 1
+    assert f"servant 100100 asset {asset}: [2] ->" in caplog.text
+    assert {p.name: p.read_bytes() for p in tmp_path.glob("*_data.*")} == outputs
+
+
+def test_invalid_baseline_blocks_jp_only(tmp_path, monkeypatch):
+    _stub_download(monkeypatch, {"jp": _jp_raw_data(), "na": _na_raw_data()})
+    baseline = tmp_path / "servant_data.json"
+    baseline.write_bytes(b"{}")
+    args = ["--output-dir", str(tmp_path), "--regions"]
+    assert cli.main([*args, "JP"]) == 1
+    assert cli.main([*args, "NA"]) == 0
+    assert baseline.read_bytes() == b"{}"
+
+
+def test_release_checks_baseline_before_parsing_and_publishing():
+    workflow = (Path(__file__).parents[1] / ".github/workflows/release.yml").read_text()
+    release, update = workflow.split("  data-update:")
+    assert (
+        release.index("contents/servant_data.json > servant_data.json")
+        < release.index("git hash-object servant_data.json")
+        < release.index("uv run fga-data-parser")
+        < release.index("git commit")
+    )
+    assert "needs: release" in update
+    assert (
+        update.index("needs.release.outputs.baseline")
+        < update.index("git rev-parse HEAD:servant_data.json")
+        < update.index("name: Download files")
+        < update.index("git commit")
+        < update.index("name: Create release")
+    )
+    assert "continue-on-error" not in workflow

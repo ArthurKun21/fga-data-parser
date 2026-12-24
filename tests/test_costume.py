@@ -1,9 +1,26 @@
 import pytest
 
-from fga_data_parser.costume import resolve_appearances
+from fga_data_parser.costume import previous_appearance_map, resolve_appearances
 from fga_data_parser.pipeline import build_costume_ids
 
 THIRD = "簡易霊衣（第三再臨）"  # noqa: RUF001
+
+
+@pytest.mark.parametrize("stages", [None, 1, "1", [True], [1.0], [0], [5], [1, 1], [4, 3]])
+def test_invalid_previous_appearance(stages):
+    costume = {"battle_chara_id": 304830, "appearance_ascensions": stages}
+    with pytest.raises(ValueError, match="servant 304800, asset 304830"):
+        previous_appearance_map([{"id": 304800, "costumes": [costume]}])
+
+
+def test_previous_appearance_requires_consistent_schema():
+    legacy = {"battle_chara_id": 304830}
+    current = {"battle_chara_id": 304840, "appearance_ascensions": []}
+    assert previous_appearance_map([{"id": 304800, "costumes": [legacy]}]) == {}
+    with pytest.raises(ValueError, match="Partially missing"):
+        previous_appearance_map([{"id": 304800, "costumes": [legacy, current]}])
+    with pytest.raises(ValueError, match="duplicate"):
+        previous_appearance_map([{"id": 304800, "costumes": [current, current]}])
 
 
 @pytest.mark.parametrize(

@@ -7,7 +7,7 @@ from typing import Any
 
 from rich.logging import RichHandler
 
-from .costume import Appearances
+from .costume import Appearances, previous_appearance_map
 from .costume_source import load_appearances
 from .pb import craft_essences_to_bytes, mystic_codes_to_bytes, servants_to_bytes
 from .pipeline import (
@@ -80,7 +80,7 @@ def main(argv: list[str] | None = None) -> int:
         jp_servants, costume_ids, appearances = _load_lore(
             args.output_dir, force=args.force, with_servants="JP" in args.regions
         )
-    except (ValueError, RuntimeError) as exc:
+    except (ValueError, RuntimeError, OSError) as exc:
         logger.error("Failed to load JP servant data: %s", exc)
         return 1
 
@@ -105,6 +105,10 @@ def _load_lore(
     The export is nice_servant.json with a "profile" added to every servant, so it is
     the only servant export JP needs; every region's costume ids come from it too.
     """
+    baseline = output_dir / "servant_data.json"
+    previous = None
+    if with_servants and baseline.exists():
+        previous = previous_appearance_map(read_data(baseline))
     lore_file = output_dir / "nice_servant_lore.json"
     # Keep the previous lore usable if the matching raw inputs fail validation.
     with TemporaryDirectory(dir=output_dir) as tmp:
@@ -123,7 +127,11 @@ def _load_lore(
         # Voice lines are most of the profile; nothing reads them past this point.
         raw_servant.pop("profile", None)
     servants = build_servants(
-        raw_servants, region="JP", costume_ids=costume_ids, appearances=appearances
+        raw_servants,
+        region="JP",
+        costume_ids=costume_ids,
+        appearances=appearances,
+        previous_appearances=previous,
     )
     return servants, costume_ids, appearances
 
