@@ -2,6 +2,7 @@ import logging
 from collections import defaultdict
 from typing import Any
 
+from .costume import Appearances
 from .craft_essence import CraftEssence, CraftEssenceAssets, CraftEssenceSkill
 from .enums import CardType, CraftEssenceFlag, NoblePhantasmTarget, ServantFlag
 from .mystic_code import Assets, MysticCode
@@ -45,6 +46,7 @@ def build_servants(
     *,
     region: str = "JP",
     costume_ids: dict[int, dict[int, int]] | None = None,
+    appearances: Appearances | None = None,
 ) -> list[Servant]:
     """Convert raw Atlas servant data into Servant models, sorted by collection number.
 
@@ -110,7 +112,9 @@ def build_servants(
             nps=nps,
             skills=skills,
             append_passives=_build_append_passives(raw.get("appendPassive", [])),
-            costumes=_build_costumes(ascensions, costumes, skills, nps),
+            costumes=_build_costumes(
+                ascensions, costumes, skills, nps, servant_id, region, appearances or {}
+            ),
         )
         servant_list.append(servant)
 
@@ -188,12 +192,22 @@ def build_costume_ids(lore_servants: list[dict[str, Any]]) -> dict[int, dict[int
     costume_ids: dict[int, dict[int, int]] = {}
     for raw in lore_servants:
         profile = raw.get("profile") or {}
-        costumes = {
-            costume["id"]: costume["battleCharaId"]
-            for costume in (profile.get("costume") or {}).values()
-        }
-        if costumes:
-            costume_ids[raw.get("id", 0)] = costumes
+        for costume in (profile.get("costume") or {}).values():
+            owner, cid, asset = raw.get("id"), costume.get("id"), costume.get("battleCharaId")
+            context = f"Servant {owner}, costume {cid}, asset {asset}"
+            if (
+                type(owner) is not int
+                or owner <= 0
+                or type(cid) is not int
+                or cid < COSTUME_ID_MIN
+                or type(asset) is not int
+                or asset <= 0
+            ):
+                raise ValueError(f"{context}: invalid registration")
+            costumes = costume_ids.setdefault(owner, {})
+            if cid in costumes or asset in costumes.values():
+                raise ValueError(f"{context}: duplicate registration")
+            costumes[cid] = asset
     return costume_ids
 
 
@@ -506,6 +520,9 @@ def _build_costumes(
     costumes: dict[int, int | None],
     skills: list[Skill],
     nps: list[NoblePhantasm],
+    servant_id: int,
+    region: str,
+    appearances: Appearances,
 ) -> list[Costume]:
     """Describe each costume of a servant, in costume asset key order.
 
@@ -540,9 +557,26 @@ def _build_costumes(
                 if ascension_form == costume_form
             ]
 
+    def compatible(asset: int) -> list[int]:
+        match = appearances.get((servant_id, asset))
+        if not match or not match.stages or costumes[asset] is None:
+            return []
+        stages = sorted(set(ascensions).intersection(match.stages))
+        if not stages:
+            logger.warning(
+                "%s servant %d, costume %s, asset %d: no face stage matching %s",
+                region,
+                servant_id,
+                costumes[asset],
+                asset,
+                match.stages,
+            )
+        return stages
+
     return [
         Costume(
             battle_chara_id=asset_key,
+            appearance_ascensions=compatible(asset_key),
             costume_id=costume_id or 0,
             ascensions=tied.get(asset_key, []),
             skill_ids=[skill.id for skill in skills if asset_key in skill.costumes],

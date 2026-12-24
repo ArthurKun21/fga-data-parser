@@ -6,6 +6,7 @@ import pytest
 from test_pipeline import make_equip, make_mystic_code, make_servant, stage_skill
 
 from fga_data_parser import cli
+from fga_data_parser.costume import Appearance
 
 COSTUME = {"100120": {"id": 12, "battleCharaId": 100120}}
 
@@ -64,6 +65,14 @@ def _stub_download(
         file_path.write_bytes(json.dumps(raw_by_region[region][stem], ensure_ascii=False).encode())
 
     monkeypatch.setattr(cli, "download_data", download)
+
+    def load(directory, lore, ids, *, force):
+        requested.append("jp/raw")
+        assert ids == {100100: {12: 100120}}
+        assert lore[0]["profile"]["costume"] == COSTUME
+        return {(100100, 100120): Appearance((1,), "base 1")}
+
+    monkeypatch.setattr(cli, "load_appearances", load)
     return requested
 
 
@@ -100,7 +109,14 @@ def test_cli_writes_jp_proto_and_region_suffixed_json(tmp_path, monkeypatch, reg
     assert jp[0]["skills"][0]["costumes"] == [100120]
     assert na[0]["skills"][0]["costumes"] == [100120]
     # Each region's costumes carry the kit resolved for that region.
-    costume = {"battle_chara_id": 100120, "costume_id": 12, "ascensions": [], "np_ids": [100101]}
+    assert requested.count("jp/raw") == 1
+    costume = {
+        "battle_chara_id": 100120,
+        "costume_id": 12,
+        "ascensions": [],
+        "np_ids": [100101],
+        "appearance_ascensions": [1],
+    }
     assert jp[0]["costumes"] == [{**costume, "skill_ids": [1, 2]}]
     assert na[0]["costumes"] == [{**costume, "skill_ids": [1]}]
 
@@ -122,4 +138,22 @@ def test_regions_without_jp_still_load_the_lore_for_costume_ids(tmp_path, monkey
     assert requested.count("jp/nice_servant_lore") == 1
     # JP's servants are only built when JP is requested.
     assert built_for == ["NA"]
+    assert requested.count("jp/raw") == 1
+    na = json.loads((tmp_path / "servant_data.na.json").read_text())
+    assert na[0]["costumes"][0]["appearance_ascensions"] == [1]
     assert not (tmp_path / "servant_data.json").exists()
+
+
+def test_invalid_refresh_stops_before_writing(tmp_path, monkeypatch, caplog) -> None:
+    _stub_download(monkeypatch, {"jp": _jp_raw_data()})
+    lore = tmp_path / "nice_servant_lore.json"
+    lore.write_bytes(b"previous")
+
+    def fail(*args, **kwargs):
+        raise ValueError("broken reference")
+
+    monkeypatch.setattr(cli, "load_appearances", fail)
+    assert cli.main(["--output-dir", str(tmp_path), "--force", "--regions", "JP"]) == 1
+    assert "broken reference" in caplog.text
+    assert lore.read_bytes() == b"previous"
+    assert not (tmp_path / "servant_data.pb").exists()

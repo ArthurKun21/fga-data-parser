@@ -2,10 +2,13 @@ import argparse
 import logging
 from collections.abc import Callable
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from rich.logging import RichHandler
 
+from .costume import Appearances
+from .costume_source import load_appearances
 from .pb import craft_essences_to_bytes, mystic_codes_to_bytes, servants_to_bytes
 from .pipeline import (
     build_costume_ids,
@@ -73,9 +76,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     setup_logging(verbose=args.verbose)
 
-    jp_servants, costume_ids = _load_lore(
-        args.output_dir, force=args.force, with_servants="JP" in args.regions
-    )
+    try:
+        jp_servants, costume_ids, appearances = _load_lore(
+            args.output_dir, force=args.force, with_servants="JP" in args.regions
+        )
+    except (ValueError, RuntimeError) as exc:
+        logger.error("Failed to load JP servant data: %s", exc)
+        return 1
 
     for region in args.regions:
         _parse_region(
@@ -84,6 +91,7 @@ def main(argv: list[str] | None = None) -> int:
             force=args.force,
             servants=jp_servants if region == "JP" else None,
             costume_ids=costume_ids,
+            appearances=appearances,
         )
 
     return 0
@@ -91,22 +99,33 @@ def main(argv: list[str] | None = None) -> int:
 
 def _load_lore(
     output_dir: Path, *, force: bool, with_servants: bool
-) -> tuple[list[Servant] | None, dict[int, dict[int, int]]]:
+) -> tuple[list[Servant] | None, dict[int, dict[int, int]], Appearances]:
     """The JP lore export, read once: the costume ids and, when wanted, the JP servants.
 
     The export is nice_servant.json with a "profile" added to every servant, so it is
     the only servant export JP needs; every region's costume ids come from it too.
     """
     lore_file = output_dir / "nice_servant_lore.json"
-    download_data(lore_file, SERVANT_LORE_URL, force=force)
-    raw_servants = read_data(lore_file)
-    costume_ids = build_costume_ids(raw_servants)
+    # Keep the previous lore usable if the matching raw inputs fail validation.
+    with TemporaryDirectory(dir=output_dir) as tmp:
+        source = Path(tmp) / lore_file.name if force or not lore_file.exists() else lore_file
+        download_data(source, SERVANT_LORE_URL, force=force)
+        raw_servants = read_data(source)
+        if not isinstance(raw_servants, list) or not raw_servants:
+            raise ValueError("Expected a nonempty JP servant lore list")
+        costume_ids = build_costume_ids(raw_servants)
+        appearances = load_appearances(output_dir, raw_servants, costume_ids, force=force)
+        if source != lore_file:
+            source.replace(lore_file)
     if not with_servants:
-        return None, costume_ids
+        return None, costume_ids, appearances
     for raw_servant in raw_servants:
         # Voice lines are most of the profile; nothing reads them past this point.
         raw_servant.pop("profile", None)
-    return build_servants(raw_servants, region="JP", costume_ids=costume_ids), costume_ids
+    servants = build_servants(
+        raw_servants, region="JP", costume_ids=costume_ids, appearances=appearances
+    )
+    return servants, costume_ids, appearances
 
 
 def _region_file(output_dir: Path, stem: str, region: str) -> Path:
@@ -135,12 +154,15 @@ def _parse_region(
     force: bool,
     servants: list[Servant] | None,
     costume_ids: dict[int, dict[int, int]],
+    appearances: Appearances,
 ) -> None:
     # JP's servants arrive prebuilt from the lore export (see _load_lore).
     if servants is None:
         servant_file = _region_file(output_dir, "nice_servant", region)
         download_data(servant_file, SERVANT_URL.format(region=region), force=force)
-        servants = build_servants(read_data(servant_file), region=region, costume_ids=costume_ids)
+        servants = build_servants(
+            read_data(servant_file), region=region, costume_ids=costume_ids, appearances=appearances
+        )
     servant_output = _region_file(output_dir, "servant_data", region)
     write_data(servant_output, servants)
     servant_pb_output = _write_proto(servant_output, servants, servants_to_bytes, region=region)

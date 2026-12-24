@@ -772,6 +772,39 @@ def test_ascension_gated_kit_replaces_the_base_kit() -> None:
     ]
 
 
+def test_appearance_independent_of_regional_gates(caplog) -> None:
+    from fga_data_parser.costume import resolve_appearances
+
+    ids = COSTUME_IDS[100100]
+    raw = stage_servant(skills=[stage_skill(1, 3), stage_skill(2, 3, gates=[3, 13])])
+    appearances = resolve_appearances(100100, ids, {}, {12: 3, 13: 3})
+    (servant,) = build_servants(
+        [raw], region="NA", costume_ids=COSTUME_IDS, appearances=appearances
+    )
+    assert _costumes(servant) == [
+        (100120, 12, [1, 2], [1], [100101]),
+        (100130, 13, [3, 4], [2], [100101]),
+    ]
+    assert [c.appearance_ascensions for c in servant.costumes] == [[3, 4], [3, 4]]
+    assert _stages(servant.skills) == [(1, [1, 2], [100120]), (2, [3, 4], [100130])]
+    assert servant.nps[0].costumes == [100120, 100130]
+
+    raw["skills"] = [stage_skill(1, 3)]
+    appearances = resolve_appearances(100100, ids, {}, {12: 1, 13: 3})
+    faces = raw["extraAssets"]["faces"]
+    del faces["ascension"]
+    (servant,) = build_servants([raw], costume_ids=COSTUME_IDS, appearances=appearances)
+    assert [c.appearance_ascensions for c in servant.costumes] == [[1], [3, 4]]
+    assert [c.skill_ids for c in servant.costumes] == [[1], [1]]
+    faces["ascension"] = {"4": "final"}
+    (servant,) = build_servants([raw], costume_ids=COSTUME_IDS, appearances=appearances)
+    assert [c.appearance_ascensions for c in servant.costumes] == [[], [4]]
+    assert "asset 100120: no face stage" in caplog.text
+    del faces["costume"]
+    (servant,) = build_servants([raw], costume_ids=COSTUME_IDS, appearances=appearances)
+    assert servant.costumes == []
+
+
 def test_ascension_and_costume_gates_combine() -> None:
     # Melusine-shaped: the dragon skill covers the dragon ascensions OR
     # costume 13, and the base skill keeps the remaining costume.

@@ -1,5 +1,6 @@
 import logging
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,13 @@ RETRY_DELAY_SECONDS = 1
 HTTP_TIMEOUT = httpx.Timeout(30.0)
 
 
-def download_data(file_path: Path, url: str, *, force: bool = False) -> Path:
+def download_data(
+    file_path: Path,
+    url: str,
+    *,
+    force: bool = False,
+    check_error: Callable[[httpx.Response], None] | None = None,
+) -> Path:
     """Download url to file_path unless a cached copy exists (or force is set).
 
     The response is streamed to a temp file and renamed into place, so an
@@ -29,6 +36,8 @@ def download_data(file_path: Path, url: str, *, force: bool = False) -> Path:
     for attempt in range(1, RETRY_ATTEMPTS + 1):
         try:
             with httpx.stream("GET", url, timeout=HTTP_TIMEOUT) as response:
+                if check_error and response.is_error:
+                    check_error(response)
                 response.raise_for_status()
                 with tmp_path.open("wb") as f:
                     for chunk in response.iter_bytes():

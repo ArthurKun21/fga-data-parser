@@ -62,6 +62,7 @@ class Costume(Model):
     # order.
     skill_ids: list[int]
     np_ids: list[int]
+    appearance_ascensions: list[int] = Field(default_factory=list)
 
 
 class Servant(Model):

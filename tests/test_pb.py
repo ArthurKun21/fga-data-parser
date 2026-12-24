@@ -114,6 +114,7 @@ def make_servant() -> Servant:
             Costume(
                 battle_chara_id=100130,
                 costume_id=13,
+                appearance_ascensions=[3, 4],
                 ascensions=[3, 4],
                 skill_ids=[1],
                 np_ids=[100101],
@@ -189,6 +190,8 @@ def test_servant_round_trip() -> None:
     assert append_passive.skill.original_name == "Append Skill"
 
     dragon, unregistered = servant.costumes
+    assert list(dragon.appearance_ascensions) == [3, 4]
+    assert list(unregistered.appearance_ascensions) == []
     assert (
         dragon.battle_chara_id,
         dragon.costume_id,
@@ -201,6 +204,27 @@ def test_servant_round_trip() -> None:
     assert list(unregistered.ascensions) == []
     assert list(unregistered.skill_ids) == []
     assert list(unregistered.np_ids) == []
+
+
+def test_costume_wire_compatibility() -> None:
+    assert {f.name: f.number for f in servant_pb2.Costume.DESCRIPTOR.fields} == {
+        "battle_chara_id": 1,
+        "costume_id": 2,
+        "ascensions": 3,
+        "skill_ids": 4,
+        "np_ids": 5,
+        "appearance_ascensions": 6,
+    }
+    legacy = servant_pb2.Costume.FromString(b"\x08\x01\x10\x0b")
+    assert legacy.costume_id == 11
+    assert list(legacy.appearance_ascensions) == []
+    model = make_servant()
+    data = servants_to_bytes([model])
+    assert data == servants_to_bytes([model])
+    decoded = servant_pb2.ServantList.FromString(data).servants[0]
+    assert [list(c.appearance_ascensions) for c in decoded.costumes] == [
+        c["appearance_ascensions"] for c in model.model_dump(mode="json")["costumes"]
+    ]
 
 
 def test_servant_without_costumes_round_trips() -> None:

@@ -85,6 +85,9 @@ message Costume {
   // costumes list this battle_chara_id - in the servant's own order.
   repeated int32 skill_ids = 4;
   repeated int32 np_ids    = 5;
+  // Ascension face keys matching this costume's appearance, sorted and unique.
+  // Empty means no verified association. Consumers should not force an ascension change.
+  repeated int32 appearance_ascensions = 6;
 }
 
 message Servant {
