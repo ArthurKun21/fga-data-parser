@@ -378,12 +378,6 @@
       "na": "Increase ATK Strength by 200% [MAX] for yourself in \"Chaldea Southern Sea Decisive Battle!\" [Event Only]",
       "kr": "“칼데아 남해 대결전!” 에서 자신의 공격 위력 200% UP[최대해방][“칼데아 남해 대결전!” 이벤트 기간한정]"
     },
-    "『スペース・ファンタズムーン』において、自身の攻撃の威力を100%アップ【『スペース・ファンタズムーン』イベント期間限定】": {
-      "na": "Increase ATK Strength by 100% for yourself in \"Space Phantasmoon\" [Event Only]"
-    },
-    "『スペース・ファンタズムーン』において、自身の攻撃の威力を200%アップ[最大解放]【『スペース・ファンタズムーン』イベント期間限定】": {
-      "na": "Increase ATK Strength by 200% [MAX] for yourself in \"Space Phantasmoon\" [Event Only]"
-    },
     "『失われた創世 未来からの方舟』のメインクエストおよびレイドクエストにおける自身の攻撃の威力を100%アップ ＋ 『失われた創世 未来からの方舟』のメインクエストおよびレイドクエストクリア時に得られる味方全体<控え含む>の絆を35%増やす[最大解放]【『失われた創世 未来からの方舟』イベント期間限定】": {
       "na": "Increase ATK Strength by 100% for yourself in \"The Lost Genesis: Ark from the Future\" main and raid quests + Increase Bond gained for all allies <including sub-members> when completing main and raid quests in \"The Lost Genesis: Ark from the Future\" by 35% [MAX] [Event Only]",
       "kr": "“잃어버린 창세 미래로부터의 방주”의 메인 퀘스트 및 레이드 퀘스트에서 자신의 공격 위력 100% UP + “잃어버린 창세 미래로부터의 방주”의 메인 퀘스트 및 레이드 퀘스트 클리어 시 얻는 아군 전체<후열 포함>의 인연 포인트 35% 증가[최대해방][“잃어버린 창세 미래로부터의 방주”이벤트 기간한정]"
@@ -1398,9 +1392,6 @@
     "スターを獲得 ＋ フィールドを〔天国〕または〔地獄〕状態にする(5ターン)【効果を選択】 ＋ フィールドが〔天国〕の時、味方全体のArtsカード性能をアップ(3ターン)＆クリティカル威力をアップ(3ターン)＆毎ターンHP回復状態を付与(3ターン) ＋ フィールドが〔地獄〕の時、味方全体のBusterカード性能をアップ(3ターン)＆宝具威力をアップ(3ターン)＋自身に毎ターンNP獲得状態を付与(3ターン)": {
       "na": "Gain C. Stars + Change field to [Heaven] or [Hell] status (5 turns) [Select Effect] + When the field is [Heaven], increase Arts Card effectiveness (3 turns) & increase Critical Strength (3 turns) & apply HP Recovery each turn (3 turns) for all allies + When the field is [Hell], increase Buster Card effectiveness (3 turns) & increase NP Strength (3 turns) for all allies + apply NP Gain each turn (3 turns) for yourself"
     },
-    "スターを獲得 ＋ 味方単体のスター集中度をアップ(3ターン)＆毎ターンスター獲得状態を付与(3ターン) ＋ 味方全体の攻撃力をアップ(3ターン)＆クリティカル威力をアップ(3ターン)": {
-      "na": "Gain C. Stars + Increase C. Star Gather Rate (3 turns) & Gain C. Stars each turn (3 turns) for a single ally + Increase ATK (3 turns) & Critical Strength (3 turns) for all allies"
-    },
     "ストーミー・ナイト": {
       "kr": "스토미・나이트"
     },
@@ -1411,24 +1402,6 @@
       "tw": "白雪之心",
       "na": "Snow Heart",
       "kr": "스노우・하트"
-    },
-    "スペムンぬいのドロップ獲得数を1個増やす【『スペース・ファンタズムーン』イベント期間限定】": {
-      "na": "Increase SPM Doll amount per drop by 1 [Event Only]"
-    },
-    "スペムンぬいのドロップ獲得数を2個増やす[最大解放]【『スペース・ファンタズムーン』イベント期間限定】": {
-      "na": "Increase SPM Doll amount per drop by 2 [MAX] [Event Only]"
-    },
-    "スペムンアクキーのドロップ獲得数を1個増やす【『スペース・ファンタズムーン』イベント期間限定】": {
-      "na": "Increase SPM Keychain amount per drop by 1 [Event Only]"
-    },
-    "スペムンアクキーのドロップ獲得数を2個増やす[最大解放]【『スペース・ファンタズムーン』イベント期間限定】": {
-      "na": "Increase SPM Keychain amount per drop by 2 [MAX] [Event Only]"
-    },
-    "スペムンバッヂのドロップ獲得数を1個増やす【『スペース・ファンタズムーン』イベント期間限定】": {
-      "na": "Increase SPM Badge amount per drop by 1 [Event Only]"
-    },
-    "スペムンバッヂのドロップ獲得数を2個増やす[最大解放]【『スペース・ファンタズムーン』イベント期間限定】": {
-      "na": "Increase SPM Badge amount per drop by 2 [MAX] [Event Only]"
     },
     "スペース・ミストレス": {
       "tw": "太空女主人",
@@ -2392,9 +2365,6 @@
       "tw": "我方全體NP增加＆寶具威力提升(3回合) ＋ 向敵方全體賦予寶具封印狀態(1回合)＆賦予毒狀態(3回合)",
       "na": "Increase NP Gauge for all allies & Increase NP Strength (3 turns) + Apply NP Seal to all enemies (1 turn) & Apply Poison (3 turns)",
       "kr": "아군 전체의 NP 증가＆보구 위력 UP(3턴) ＋ 적 전체에 보구 봉인 상태 부여(1턴)＆독 상태 부여(3턴)"
-    },
-    "味方全体のNPを増やす＆宝具威力をアップ(3ターン)＆宝具使用時のチャージ段階を1段階引き上げる状態を付与(1回・3ターン)": {
-      "na": "Increase NP Gauge & NP Strength (3 turns) & increase NP Charge by 1 level when using NP (1 time, 3 turns) for all allies"
     },
     "味方全体のNPを増やす＆宝具威力をアップ(3ターン)＆精神異常付与成功率をアップ(3ターン)＆〔精神異常〕特攻状態を付与(3ターン)": {
       "tw": "我方全體的NP增加＆寶具威力提升(3回合)＆精神異常賦予成功率提升(3回合)＆賦予〔精神異常〕特攻狀態(3回合)",
@@ -3389,9 +3359,6 @@
     "敵単体に毒状態を付与(5ターン)<オーバーチャージで効果アップ>＆蝕毒状態(毒の効果量がアップする状態)を付与(5ターン)＆超強力な〔毒〕特攻攻撃<対象の〔毒〕状態が多いほど対象に対して特攻威力アップ(最大10個)>＆チャージを減らす": {
       "na": "Inflict Poison (5 turns) <effect increases with Overcharge> & inflict Corrosive Poison (increase Poison damage) (5 turns) & deal super effective [Poison] damage <the more [Poison] on the target, the higher the Special Attack effectiveness (max 10)> & reduce charge to a single enemy"
     },
-    "敵単体に超強力な〔悪〕特攻攻撃<オーバーチャージで特攻威力アップ>＆宝具封印状態を付与(1ターン) ＋ 自身のNPをリチャージする<オーバーチャージで効果アップ>＆Extra Attackカード性能をアップ(1ターン) ＋ 自身を除く味方全体の〔今を生きる人類(一部の疑似サーヴァント、デミ・サーヴァントなど)〕のNPを増やす<オーバーチャージで効果アップ>": {
-      "na": "Deal super effective [Evil] damage <Special Attack effectiveness increases with Overcharge> & inflict NP Seal (1 turn) to a single enemy ＋ Recharge your NP Gauge <effect increases with Overcharge> & increase Extra Attack Card effectiveness (1 turn) for yourself ＋ Increase NP Gauge <effect increases with Overcharge> for all allies with [Modern Humans (some Pseudo-Servants, Demi-Servants, etc.)] excluding yourself"
-    },
     "敵単体に超強力な〔男性〕特攻攻撃▲<オーバーチャージで特攻威力アップ> ＋ 自身のスキルチャージを1進める▲ ＋ 味方全体のNPを少し増やす▲": {
       "cn": "对敌方单体发动超强大的〔男性〕特攻攻击▲<过量充能时特攻威力提升> ＋ 自身的技能冷却减少1回合▲ ＋ 己方全体的宝具值小幅增加▲",
       "tw": "對敵方單體發動超強大的〔男性〕特攻攻擊▲<Over Charge時特攻威力提升> ＋ 自身的技能冷卻減少1回合▲ ＋ 我方全體的NP小幅增加▲",
@@ -3974,9 +3941,6 @@
     },
     "空前絶後 EX": {
       "kr": "전무후무 EX"
-    },
-    "空想具現化・万物の簒奪": {
-      "na": "Marble Phantasm, Usurpation of All Things"
     },
     "竜牙幻想・播かれたる者": {
       "tw": "龍牙幻想．當得播撒者",
@@ -4936,9 +4900,6 @@
     },
     "自身のArtsカード性能をアップ(3ターン)▲＆Busterカード性能をアップ(3ターン▲)＆宝具威力をアップ(3ターン▲)": {
       "na": "Increase your Arts Card effectiveness (3 turns)▲ & increase Buster Card effectiveness (3 turns▲) & Increase NP Strength (3 turns▲)"
-    },
-    "自身のArtsカード性能をアップ(3ターン)＆Busterカード性能をアップ(3ターン)＆Extra攻撃が全体攻撃化する状態<1体あたりのダメージは単体攻撃時から半減>を付与(3ターン)＆Extra Attackカード性能をアップ(3ターン)＆NPを増やす": {
-      "na": "Increase your Arts Card effectiveness (3 turns) & increase Buster Card effectiveness (3 turns) & Apply a state where Extra Attack becomes an all-target attack <damage dealt to each enemy is halved compared to a single-target attack> (3 turns) & increase Extra Attack Card effectiveness (3 turns) & increase NP Gauge"
     },
     "自身のArtsカード性能をアップ(3ターン)＆Busterカード性能をアップ(3ターン)＆NP獲得量をアップ(3ターン)＆無敵状態を付与(2回・3ターン)": {
       "tw": "自身Arts指令卡性能提升(3回合)＆Buster指令卡性能提升(3回合)＆NP獲得量提升(3回合)＆賦予無敵狀態(2次．3回合)",
