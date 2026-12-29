@@ -146,7 +146,7 @@ jobs:
 
       - name: Create release
         if: env.CHANGED == 'true'
-        uses: softprops/action-gh-release@v3.1.0
+        uses: softprops/action-gh-release@v3.1.1
         with:
           tag_name: ${{ needs.release.outputs.tag }}
           token: ${{ secrets.UPLOAD_TOKEN }}
