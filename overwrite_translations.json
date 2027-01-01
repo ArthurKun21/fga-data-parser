@@ -262,7 +262,6 @@
       "kr": "[servantName 506100](캐스터) 장착 시에만, 자신에게 매 턴 스타 8개 획득 상태 부여 ＋ 자신이 필드에 있는 동안, 아군 전체에게 [질서] 특공 상태 8% 부여＆[선] 특공 상태 8% 부여"
     },
     "[servantName 506200](キャスター)装備時のみ、自身の宝具威力を30%アップ＆「NPが0%の時、攻撃時のダメージ前に自身の攻撃力を20%アップ(1回)する状態」を付与": {
-      "cn": "[servantName 506200]（Caster）装备时，自身的宝具威力提升30%＆赋予「NP为0%时，攻击时在造成伤害前自身攻击力提升20%（1次）的状态」",
       "tw": "[servantName 506200]（Caster）裝備時，自身的寶具威力提升30%＆賦予「NP為0%時，攻擊時在造成傷害前自身攻擊力提升20%（1次）的狀態」",
       "na": "When equipped by [servantName 506200] (Caster) only, increase own Noble Phantasm damage by 30% and grant the state \"When NP is 0%, increase own ATK by 20% (1 time) before damage when attacking.\"",
       "kr": "[servantName 506200](캐스터) 장착 시에만 자신의 보구 위력 30% 증가＆「NP가 0%일 때 공격 시 대미지 발생 전에 자신의 공격력 20% 증가(1회) 상태」 부여"
@@ -1110,12 +1109,6 @@
     "クイーンズ・ボヤージュ": {
       "kr": "퀸즈 보야주"
     },
-    "クエストクリアで得られるQPを2025増やす": {
-      "na": "Increase the amount of QP earned by 2025 when completing quests"
-    },
-    "クエストクリアで得られるQPを2025増やす ＋ 自身のスター集中度を2.5%アップ[最大解放]": {
-      "na": "Increase the amount of QP earned by 2025 when completing quests + Increase your C. Star Gather Rate by 2.5% for yourself [MAX]"
-    },
     "クエストクリアで得られるQPを2026増やす": {
       "tw": "任務通關時獲得的QP增加2026",
       "na": "Increase the amount of QP earned by 2026 when completing quests",
@@ -1127,13 +1120,11 @@
       "kr": "퀘스트 클리어로 얻는 QP를 2026 증가 + 자신의 크리티컬 위력 2.6% UP[최대해방]"
     },
     "クエストクリアで得られるQPを2027増やす": {
-      "cn": "通关任务时获得的QP增加2027",
       "tw": "通關任務時獲得的QP增加2027",
       "na": "Increase QP earned upon quest completion by 2,027.",
       "kr": "퀘스트 클리어 시 획득하는 QP 2027 증가"
     },
     "クエストクリアで得られるQPを2027増やす ＋ 自身の強化解除耐性を2.7%アップ[最大解放]": {
-      "cn": "通关任务时获得的QP增加2027 ＋ 自身的强化解除耐性提升2.7%[最大解放]",
       "tw": "通關任務時獲得的QP增加2027 ＋ 自身的強化解除耐性提升2.7%[最大解放]",
       "na": "Increase QP earned upon quest completion by 2,027. Increase own buff removal resistance by 2.7% [Max Limit Break].",
       "kr": "퀘스트 클리어 시 획득하는 QP 2027 증가 ＋ 자신의 강화 해제 내성 2.7% 증가[최대해방]"
@@ -1213,7 +1204,6 @@
       "kr": "크네히트 루프레히트 B"
     },
     "クライン・ゲート": {
-      "cn": "Klein Gate",
       "tw": "Klein Gate",
       "na": "Klein Gate",
       "kr": "Klein Gate"
@@ -1240,9 +1230,6 @@
       "tw": "Kriemhild (Rider)",
       "na": "Kriemhild (Rider)",
       "kr": "크림힐트 (라이더)"
-    },
-    "クール・スケーティング": {
-      "na": "Cool Skating"
     },
     "グランダルメ A": {
       "tw": "宏偉軍團 A",
@@ -1409,11 +1396,7 @@
     "ストーミー・ナイト": {
       "kr": "스토미・나이트"
     },
-    "スノーボール・ファイト": {
-      "na": "Snowball Fight"
-    },
     "スノー・クラフト": {
-      "cn": "Snow Craft",
       "tw": "Snow Craft",
       "na": "Snow Craft",
       "kr": "Snow Craft"
@@ -1843,9 +1826,6 @@
     "ベジチャウミン": {
       "kr": "베지 차우민"
     },
-    "ホットココア・ブレイク": {
-      "na": "Hot Cocoa Break"
-    },
     "マウンティング・メニュー！ A": {
       "tw": "高位菜單！ A",
       "kr": "마운팅 메뉴! A"
@@ -2001,7 +1981,6 @@
       "kr": "경란노도"
     },
     "人形師 EX": {
-      "cn": "Puppeteer EX",
       "tw": "Puppeteer EX",
       "na": "Puppeteer EX",
       "kr": "Puppeteer EX"
@@ -2049,7 +2028,6 @@
       "kr": "영양의 응수 B"
     },
     "伽藍の堂": {
-      "cn": "伽蓝之堂",
       "tw": "伽藍之堂",
       "na": "Kara no Kyoukai",
       "kr": "가람의 당"
@@ -2179,7 +2157,6 @@
       "kr": "남해의 꽃 의상"
     },
     "厄除けの一矢": {
-      "cn": "驱邪之矢",
       "tw": "除厄之矢",
       "na": "An Arrow to Ward Off Evil",
       "kr": "액막이의 화살"
@@ -2371,9 +2348,6 @@
       "na": "Restore HP for all allies + Gain C. Stars",
       "kr": "아군 전체의 HP 회복 + 스타 획득"
     },
-    "味方全体のHPを回復＆NPを増やす": {
-      "na": "Restore HP & increase NP Gauge for all allies"
-    },
     "味方全体のNPを増やす＆宝具威力をアップ(3ターン) ＋ 敵全体に宝具封印状態を付与(1ターン)＆毒状態を付与(3ターン)": {
       "cn": "己方全体宝具值增加＆宝具威力提升(3回合) ＋ 向敌方全体付与宝具封印状态(1回合)＆付与毒状态(3回合)",
       "tw": "我方全體NP增加＆寶具威力提升(3回合) ＋ 向敵方全體賦予寶具封印狀態(1回合)＆賦予毒狀態(3回合)",
@@ -2384,9 +2358,6 @@
       "tw": "我方全體的NP增加＆寶具威力提升(3回合)＆精神異常賦予成功率提升(3回合)＆賦予〔精神異常〕特攻狀態(3回合)",
       "na": "Increase NP Gauge & NP Strength (3 turns) & Mental Debuff Success Rate (3 turns) & apply Special Attack [Mental Debuff] (3 turns) for all allies",
       "kr": "아군 전체의 NP 증가&보구 위력 UP(3턴)&정신이상 부여 성공률 UP(3턴)&[정신이상] 특공 상태 부여(3턴)"
-    },
-    "味方全体のQuickカード性能をアップ(1ターン)＆Artsカード性能をアップ(1ターン)": {
-      "na": "Increase Quick Card effectiveness (1 turn) & Arts Card effectiveness (1 turn) for all allies"
     },
     "味方全体のQuickカード性能をアップ(1ターン)＆Artsカード性能をアップ(1ターン)＆Busterカード性能をアップ(1ターン)": {
       "cn": "己方全体迅指令卡性能提升(1回合)＆技指令卡性能提升(1回合)＆力指令卡性能提升(1回合)",
@@ -2605,9 +2576,6 @@
       "tw": "賦予我方單體迴避狀態(1回合)＆解除毒・詛咒・灼傷狀態",
       "na": "Apply Evade (1 turn) & remove Poison, Curse, Burn for a single ally",
       "kr": "아군 한 명에게 회피 상태 부여(1턴)&독・저주・화상 상태 해제"
-    },
-    "味方単体に回避状態を付与(1回・3ターン) ＋ スターを獲得": {
-      "na": "Apply Evade (1 time, 3 turns) to a single ally + Gain C. Stars"
     },
     "味方単体に宝具使用時のチャージ段階を2段階引き上げる状態を付与(1回・3ターン)＆スキルチャージを1進める＆クリティカル威力をアップ(3ターン) ＋ スターを獲得": {
       "tw": "賦予我方單體使用寶具時Charge階段上升2級的狀態(1次．3回合)＆技能冷卻減少1回合＆爆擊威力提升(3回合)＋獲得爆擊星",
@@ -2898,7 +2866,6 @@
       "kr": "요정 일리야 초콜릿(4/7 스케일)"
     },
     "子羊たちの沈黙": {
-      "cn": "羔羊们的沉默",
       "tw": "羔羊們的沉默",
       "na": "The Silence of the Lambs",
       "kr": "어린 양들의 침묵"
@@ -3035,7 +3002,6 @@
       "kr": "유현한 흑색 A+"
     },
     "底の開いた宇宙 EX": {
-      "cn": "底部敞开的宇宙 EX",
       "tw": "底部敞開的宇宙 EX",
       "na": "Open-Ended Universe EX",
       "kr": "밑바닥이 열린 우주 EX"
@@ -3207,7 +3173,6 @@
       "kr": "발도무이 A"
     },
     "攻性擬躰 A": {
-      "cn": "攻击性拟态 A",
       "tw": "攻擊性擬態 A",
       "na": "Offensive Mimetic Organism A",
       "kr": "공격성 의태 A"
@@ -3464,7 +3429,6 @@
       "kr": "옛 과거를 잣는 실"
     },
     "明くる年の此方から": {
-      "cn": "来自新年的此方",
       "tw": "來自新年的此方",
       "na": "From the Other Side of the Coming Year",
       "kr": "다가오는 새해의 이쪽에서"
@@ -3659,7 +3623,6 @@
       "kr": "개념예장 EXP 카드: 폭・DAN・조!"
     },
     "概念礼装EXPカード：羊を数える": {
-      "cn": "概念礼装EXP卡：数羊",
       "tw": "概念禮裝EXP卡：數羊",
       "na": "Craft Essence EXP Card: Counting Sheep",
       "kr": "개념예장 EXP 카드: 양 세기"
@@ -4495,7 +4458,6 @@
       "kr": "자신에게 매 턴 NP 4% 획득 상태 부여&[뱀・용] 특공 상태 20% 부여[최대해방]"
     },
     "自身に毎ターンNP4%獲得状態を付与＆クリティカル威力を5%アップ＆スター集中度を50%アップ": {
-      "cn": "付与自身每回合获得NP4%的状态＆暴击威力提升5%＆暴击星集中度提升50%",
       "tw": "付與自身每回合獲得NP4%的狀態＆暴擊威力提升5%＆暴擊星集中度提升50%",
       "na": "Gain 4% NP each turn & increase Critical Strength by 5% & increase Critical Star Gather Rate by 50%",
       "kr": "자신에게 매 턴 NP 4% 획득 상태 부여＆크리티컬 위력 5% 증가＆스타 집중도 50% 증가"
@@ -4552,7 +4514,6 @@
       "kr": "자신에게 매 턴 NP 5% 획득 상태 부여&퀵 카드 성능 5% UP&보구 위력 10% UP[최대해방]"
     },
     "自身に毎ターンNP5%獲得状態を付与＆クリティカル威力を10%アップ＆スター集中度を100%アップ[最大解放]": {
-      "cn": "付与自身每回合获得NP5%的状态＆暴击威力提升10%＆暴击星集中度提升100%[最大解放]",
       "tw": "付與自身每回合獲得NP5%的狀態＆暴擊威力提升10%＆暴擊星集中度提升100%[最大解放]",
       "na": "Gain 5% NP each turn & increase Critical Strength by 10% & increase Critical Star Gather Rate by 100% [Max Limit Break]",
       "kr": "자신에게 매 턴 NP 5% 획득 상태 부여＆크리티컬 위력 10% 증가＆스타 집중도 100% 증가[최대 해방]"
@@ -5847,7 +5808,6 @@
       "kr": "자신이 받는 대미지를 200컷하는 상태 부여&매 턴 스타 2개 획득 상태 부여[최대해방]"
     },
     "自身の被ダメージを300カットする状態を付与": {
-      "cn": "赋予自身受到的伤害减少300的状态",
       "tw": "賦予自身受到的傷害減少300的狀態",
       "na": "Reduce damage taken by 300",
       "kr": "자신에게 받는 대미지를 300 감소시키는 상태를 부여"
@@ -7009,7 +6969,6 @@
       "kr": "싸리나무 다발 B"
     },
     "蒼崎橙子": {
-      "cn": "苍崎橙子",
       "tw": "蒼崎橙子",
       "na": "Touko Aozaki",
       "kr": "아오자키 토코"
